@@ -42,7 +42,7 @@ const PROFILES = [
 // The folders come from ~/.config/herdr-propeller.json, via the propeller mod.
 const config = () => shared("propeller.config") ?? {};
 const under = (f, dir) => f === dir || (f ?? "").startsWith(dir + "/");
-const profileOf = (s) => (shared("propeller.profile") ?? {})[s.id] ?? ((config().personalFolders ?? []).some((d) => under(s.folder, d)) ? "personal" : "work");
+const profileOf = (s) => ((FRAME ? FRAME.profile : shared("propeller.profile")) ?? {})[s.id] ?? (((FRAME ? FRAME.config : config()).personalFolders ?? []).some((d) => under(s.folder, d)) ? "personal" : "work");
 const folderOf = (pid) => (pid === "personal" ? config().personalFolders?.[0] : config().workFolder) ?? home();
 const SLEEPING_PREVIEW = 12;
 // A space on the server that belongs to a space here: {server space id: space id here}. It shows
@@ -147,10 +147,21 @@ const spaceName = (s) => (/^[~/]/.test(s.name) ? s.name.split("/").filter(Boolea
 
 // A tab whose Claude never reported to Herdr (see the propeller mod's trackClaude): its state
 // from Claude's session file instead, so it still lights up as working or waiting.
+// Built once per render (frame()): asking the host for panes() for every tab of every space made
+// each render walk thousands of panes, and Herdr cut the sidebar off mid-render («This view could
+// not be re-rendered… interrupted», 04.12).
+let FRAME = null;
+function frame() {
+  const byTab = new Map();
+  for (const p of panes()) if (p.terminal) { if (!byTab.has(p.tab)) byTab.set(p.tab, []); byTab.get(p.tab).push(p.terminal); }
+  FRAME = { byTab, quiet: shared("propeller.claudeStatus") ?? {}, profile: shared("propeller.profile") ?? {}, config: config(), asks: shared("propeller.macAsks") ?? [] };
+}
+
 function withClaude(tab) {
   if (tab.status) return tab;
-  const quiet = shared("propeller.claudeStatus") ?? {};
-  const q = panes().filter((p) => p.tab === tab.id && p.terminal).map((p) => quiet[p.terminal]).find(Boolean);
+  if (!FRAME) frame();
+  const quiet = FRAME.quiet;
+  const q = (FRAME.byTab.get(tab.id) ?? []).map((a) => quiet[a]).find(Boolean);
   if (!q) return tab;
   const status = q.status === "busy" ? "working" : q.status === "waiting" ? "blocked" : "idle";
   return { ...tab, status, changed_at: q.at ?? tab.changed_at, working_since: status === "working" ? q.at : null };
@@ -580,6 +591,7 @@ export default class PropellerAgents extends View {
   }
 
   render() {
+    frame();
     this.closed();
     const t = theme();
     const seen = shared("propeller.seen") ?? {};
@@ -628,7 +640,7 @@ export default class PropellerAgents extends View {
           { ...seen, [s.id]: Math.max(seen[s.id] ?? 0, ...kids.map((k) => seen[k.id] ?? 0)) || undefined }, asleep)
         : this.state(s, seen, asleep);
       // A request for this space (Content Studio's «В Herdr»): the space waits on you until it's taken.
-      const asked = (shared("propeller.macAsks") ?? []).filter((a) => a.space === s.id).map(askedAt);
+      const asked = FRAME.asks.filter((a) => a.space === s.id).map(askedAt);
       if (asked.length) st = { ...st, kind: "needs", since: Math.max(...asked.map((x) => x ?? 0)) || st.since };
       everywhere[st.kind].push({ s, st });
       byProfile[profileOf(s)][st.kind].push({ s, st });
