@@ -79,8 +79,16 @@ function left(ts) {
   return h >= 24 ? `${h} год` : `${h}:${String(m).padStart(2, "0")}`;
 }
 
+// Timers of the view built last. A rebuilt view (init again) cancels the old ones: they piled up
+// until Herdr refused new tasks ("outstanding host task limit of 1024") and the mod stopped (06.12).
+let KEEP = [];
+const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
+const after = (cx, ms, fn) => { const h = cx.timer.after(ms, fn); KEEP.push(h); return h; };
+
 export default class Propeller extends View {
   init(_props, cx) {
+    for (const h of KEEP) { try { h?.cancel?.(); } catch {} }
+    KEEP = [];
     // seen: space id -> ms of last activity or visit; claude: terminal -> {shell, session, cwd};
     // settled: space ids whose tabs we put away (we only bring back what we put away).
     // settled: space id -> the folder it had before sleeping (RULES: none of its own).
@@ -102,8 +110,8 @@ export default class Propeller extends View {
       await this.readLimits();
       cx.notify();
     });
-    cx.timer.every(1000, (cx) => { if (Object.keys(this.state.pending).length) this.wake(); });
-    cx.timer.every(1000, (cx) => {
+    every(cx, 1000, (cx) => { if (Object.keys(this.state.pending).length) this.wake(); });
+    every(cx, 1000, (cx) => {
       // «Оновити іконку й назву» from a space's right-click menu.
       const re = shared("propeller.refresh");
       if (re?.at && re.at !== this.refreshed) {
@@ -145,13 +153,13 @@ export default class Propeller extends View {
       }
     });
     // The octopus: a new frame each second while its mood has more than one.
-    cx.timer.every(1000, (cx) => { if (OCTO[this.mood()] > 1) cx.notify(); });
+    every(cx, 1000, (cx) => { if (OCTO[this.mood()] > 1) cx.notify(); });
     // An update copies the repo's teal theme files back: paint them over again.
-    cx.timer.every(15000, (cx) => cx.spawn(async (cx) => { await this.paint(null); await this.tick(); cx.notify(); }));
-    cx.timer.every(30000, (cx) => cx.spawn(async (cx) => { await this.readLimits(); cx.notify(); }));
+    every(cx, 15000, (cx) => cx.spawn(async (cx) => { await this.paint(null); await this.tick(); cx.notify(); }));
+    every(cx, 30000, (cx) => cx.spawn(async (cx) => { await this.readLimits(); cx.notify(); }));
     // Updates: a look at GitHub a minute after start, then every 6 hours.
-    cx.timer.after(60000, (cx) => cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); }));
-    cx.timer.every(6 * 3600 * 1000, (cx) => cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); }));
+    after(cx, 60000, (cx) => cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); }));
+    every(cx, 6 * 3600 * 1000, (cx) => cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); }));
   }
 
   // --- Updates of this repo ------------------------------------------------------

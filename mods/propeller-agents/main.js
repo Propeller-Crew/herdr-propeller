@@ -175,8 +175,16 @@ function tabState(tab) {
   return { kind: tab.status === "idle" ? "done" : "none", since: tab.changed_at };
 }
 
+// Timers of the view built last. A rebuilt view (init again) cancels the old ones: they piled up
+// until Herdr refused new tasks ("outstanding host task limit of 1024") and the mod stopped (06.12).
+let KEEP = [];
+const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
+const after = (cx, ms, fn) => { const h = cx.timer.after(ms, fn); KEEP.push(h); return h; };
+
 export default class PropellerAgents extends View {
   init(_props, cx) {
+    for (const h of KEEP) { try { h?.cancel?.(); } catch {} }
+    KEEP = [];
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem("folded") ?? "{}"); } catch {}
     this.folded = { inactive: true, ...saved };
@@ -208,7 +216,7 @@ export default class PropellerAgents extends View {
     cx.spawn(async (cx) => { await this.loadNest(); cx.notify(); });
     // Times ("21m") move on: once every 30 s is enough. The dots animate natively.
     // The nest file too (nest.py writes it from outside).
-    cx.timer.every(30000, (cx) => { cx.notify(); cx.spawn(async (cx) => { await this.loadNest(); cx.notify(); }); });
+    every(cx, 30000, (cx) => { cx.notify(); cx.spawn(async (cx) => { await this.loadNest(); cx.notify(); }); });
   }
 
   // Cmd+W. A tab whose Claude opened worker tabs (herdr-tabs labels them propeller.parent, or

@@ -49,8 +49,16 @@ async function all(path) {
   return out;
 }
 
+// Timers of the view built last. A rebuilt view (init again) cancels the old ones: they piled up
+// until Herdr refused new tasks ("outstanding host task limit of 1024") and the mod stopped (06.12).
+let KEEP = [];
+const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
+const after = (cx, ms, fn) => { const h = cx.timer.after(ms, fn); KEEP.push(h); return h; };
+
 export default class PropellerPlan extends View {
   init(_props, cx) {
+    for (const h of KEEP) { try { h?.cancel?.(); } catch {} }
+    KEEP = [];
     this.plan = null;      // { project, boss } for the space on screen
     this.data = null;      // { project, sections, tasks }
     this.err = null;
@@ -65,8 +73,8 @@ export default class PropellerPlan extends View {
     if (checking()) return;
     cx.spawn(async (cx) => { await this.refresh(true); cx.notify(); });
     // The space on screen changes often: look for its plan every 2 s (cheap, no network), reload every 15 s.
-    cx.timer.every(2000, (cx) => cx.spawn(async (cx) => { if (await this.refresh(false)) cx.notify(); }));
-    cx.timer.every(15000, (cx) => cx.spawn(async (cx) => { await this.refresh(true); cx.notify(); }));
+    every(cx, 2000, (cx) => cx.spawn(async (cx) => { if (await this.refresh(false)) cx.notify(); }));
+    every(cx, 15000, (cx) => cx.spawn(async (cx) => { await this.refresh(true); cx.notify(); }));
   }
 
   // The plan of the space on screen: Перрі's label there or in a server space nested under it.
