@@ -481,6 +481,10 @@ ${JSON.stringify(todo, null, 1)}`.replaceAll("/<id>.", only ? `/<id>-${Date.now(
   // --- 2. Sleeping -------------------------------------------------------------
   trackActivity() {
     const now = Date.now();
+    // Right after Herdr starts, every tab reports a fresh change (its terminal re-attached), which
+    // isn't activity: 07.12 every sleeping space showed "1d", the time of the restart.
+    this.started ??= now;
+    if (now - this.started < 180000) for (const s of spaces()) this.state.quiet[s.id] = now;
     for (const s of spaces()) {
       const d = this.state.dozed[s.id];
       if (d) {
