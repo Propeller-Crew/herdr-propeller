@@ -22,11 +22,20 @@ rep('''export default class WorkspaceStatus extends View {
   render() {''', '''// Free space on the active space's machine, from df, once a minute: this Mac's data volume, or
 // the disk holding home on a server space (Artem, 17.11: on the server it showed the Mac's).
 async function freeDisk(machine) {
+  // This Mac: what Finder calls "available" (free plus what macOS frees on demand, like iCloud and
+  // Time Machine caches), in its decimal GB; df showed 14 GB where Finder had 31.8 (07.12).
+  if (!machine) {
+    const r = await exec("/usr/bin/osascript", ["-l", "JavaScript", "-e",
+      'ObjC.import("Foundation"); const r = Ref(); $.NSURL.fileURLWithPath("/").getResourceValueForKeyError(r, $.NSURLVolumeAvailableCapacityForImportantUsageKey, null); String(r[0].js)'],
+      { timeout: 5000 }).catch(() => null);
+    const bytes = Number((r?.stdout ?? "").trim());
+    if (bytes > 0) return bytes / 1e9;
+  }
   const r = machine
     ? await exec("df", ["-Pk", "."], { on: machine, timeout: 8000 }).catch(() => null)
     : await exec("/bin/df", ["-k", "/System/Volumes/Data"], { timeout: 5000 }).catch(() => null);
   const kb = parseInt((r?.stdout ?? "").trim().split("\\n").pop()?.split(/\\s+/)[3], 10);
-  return Number.isFinite(kb) ? kb / 1024 / 1024 : null;
+  return Number.isFinite(kb) ? kb * 1024 / 1e9 : null;
 }
 
 export default class WorkspaceStatus extends View {
