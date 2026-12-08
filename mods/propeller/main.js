@@ -484,7 +484,10 @@ ${JSON.stringify(todo, null, 1)}`.replaceAll("/<id>.", only ? `/<id>-${Date.now(
     // Right after Herdr starts, every tab reports a fresh change (its terminal re-attached), which
     // isn't activity: 07.12 every sleeping space showed "1d", the time of the restart.
     this.started ??= now;
-    if (now - this.started < 180000) for (const s of spaces()) this.state.quiet[s.id] = now;
+    // Its agents also report "done" for a moment while they re-attach (08.12: 84 spaces got the same
+    // time 32 s after start). So for those first 3 min only the space you're in counts as seen.
+    const starting = now - this.started < 180000;
+    if (starting) for (const s of spaces()) this.state.quiet[s.id] = now;
     for (const s of spaces()) {
       const d = this.state.dozed[s.id];
       if (d) {
@@ -496,6 +499,7 @@ ${JSON.stringify(todo, null, 1)}`.replaceAll("/<id>.", only ? `/<id>-${Date.now(
       const quiet = this.state.quiet[s.id] ?? 0;
       const changed = Math.max(0, ...s.tabs.map((t) => (t.changed_at ?? 0) > quiet ? t.changed_at : 0));
       const last = this.state.seen[s.id] ?? now;
+      if (starting && !s.active && s.id in this.state.seen) continue;
       this.state.seen[s.id] = Math.max(last, changed, s.active || ACTIVE.has(s.status) ? now : 0);
     }
     const ids = new Set(spaces().map((s) => s.id));
