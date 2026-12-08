@@ -51,6 +51,14 @@ workspace app. Built as Herdr mods and config, not a fork, so Herdr's updates ke
   opens in place with its comments and a field: the comment goes into the task and to Перрі, so the
   talk about one task stays in its card. Needs `~/.config/herdr-app/data/plan-auth-header`
   (`Authorization: Bearer <token>`, 600) with a Propeller Tasks token (read, write).
+- **«На Мак»: tasks from Propeller Tasks.** A task someone sends «На Мак» on the web (work only the
+  Mac can do: Xcode, a simulator) opens here by itself, in a new Claude tab of the space named by
+  its project's `herdr_workspace` (else in «На Мак», and the task gets a note why). Herdr polls with
+  `agent-next {target:'mac'}`, keeps the lease alive while the tab lives, and releases the task when
+  the tab closes without a result. Off until `~/.config/herdr-app/data/mac-tasks-auth-header`
+  (`Authorization: Bearer <token>`, 600) holds a person's token with scope `mac`; the interval and
+  the fallback space are `"macTasks": {"intervalSec": 45, "defaultWorkspace": "На Мак"}` in
+  `~/.config/herdr-propeller.json`. Contract: `docs/herdr-mac.md` in propeller-tasks.
 
 The interface is in Ukrainian.
 

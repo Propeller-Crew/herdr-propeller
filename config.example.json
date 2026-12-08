@@ -3,5 +3,9 @@
   "personalFolders": [
     "~/Documents/Personal"
   ],
-  "ownProducts": "MyApp = ~/code/myapp, \u2026"
+  "ownProducts": "MyApp = ~/code/myapp, …",
+  "macTasks": {
+    "intervalSec": 45,
+    "defaultWorkspace": "На Мак"
+  }
 }
