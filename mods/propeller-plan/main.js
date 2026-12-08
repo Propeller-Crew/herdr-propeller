@@ -51,14 +51,14 @@ async function all(path) {
 
 // Timers of the view built last. A rebuilt view (init again) cancels the old ones: they piled up
 // until Herdr refused new tasks ("outstanding host task limit of 1024") and the mod stopped (06.12).
-let KEEP = [];
+let KEEP = globalThis.__propellerPlanKeep ??= []; // survives a reload, so init can cancel the old timers
 const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
 const after = (cx, ms, fn) => { const h = cx.timer.after(ms, fn); KEEP.push(h); return h; };
 
 export default class PropellerPlan extends View {
   init(_props, cx) {
     for (const h of KEEP) { try { h?.cancel?.(); } catch {} }
-    KEEP = [];
+    KEEP = globalThis.__propellerPlanKeep = [];
     this.plan = null;      // { project, boss } for the space on screen
     this.data = null;      // { project, sections, tasks }
     this.err = null;

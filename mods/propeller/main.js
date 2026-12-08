@@ -81,14 +81,16 @@ function left(ts) {
 
 // Timers of the view built last. A rebuilt view (init again) cancels the old ones: they piled up
 // until Herdr refused new tasks ("outstanding host task limit of 1024") and the mod stopped (06.12).
-let KEEP = [];
+// On globalThis: a reload evaluates this file again, and a module-level list would start empty and
+// leave the old instance's timers running (08.12: it kept saving its stale state over the new one's).
+let KEEP = globalThis.__propellerKeep ??= [];
 const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
 const after = (cx, ms, fn) => { const h = cx.timer.after(ms, fn); KEEP.push(h); return h; };
 
 export default class Propeller extends View {
   init(_props, cx) {
     for (const h of KEEP) { try { h?.cancel?.(); } catch {} }
-    KEEP = [];
+    KEEP = globalThis.__propellerKeep = [];
     // seen: space id -> ms of last activity or visit; claude: terminal -> {shell, session, cwd};
     // settled: space ids whose tabs we put away (we only bring back what we put away).
     // settled: space id -> the folder it had before sleeping (RULES: none of its own).
@@ -684,7 +686,11 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
   }
 
   async takeAsk(ref, cx) {
-    const a = (this.asks ?? []).find((x) => x.id === ref.id && x.machine === ref.machine);
+    const find = () => (this.asks ?? []).find((x) => x.id === ref.id && x.machine === ref.machine);
+    // Right after a reload the inbox isn't read yet, and the click was lost with the row stuck on
+    // «відкриваю…» (08.12): read it now instead.
+    if (!find()) { this.inboxAt = 0; await this.macInbox(); }
+    const a = find();
     this.taken ??= new Set();
     if (!a || this.taken.has(`${a.machine}|${a.id}`)) return;
     this.taken.add(`${a.machine}|${a.id}`); // a second click, or a re-read before the ssh move lands, must not open it twice
