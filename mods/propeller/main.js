@@ -851,6 +851,14 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
     if (text === this.saved) return;
     await fs.mkdir(`${home()}/.config/herdr-app/data`, { recursive: true });
     await fs.writeFile(statePath(), text);
+    // A copy a day, the last 7 kept: when something rewrites "seen" wrongly, it comes back from
+    // here (08.12: a restart and then a bad repair lost 46 spaces' dates for good).
+    const day = new Date().toISOString().slice(0, 10);
+    if (this.backedUp !== day) {
+      this.backedUp = day;
+      const dir = `${home()}/.config/herdr-app/data/propeller-state-backup`;
+      exec("sh", ["-c", `mkdir -p "$1" && [ -e "$1/$2.json" ] || cp "$3" "$1/$2.json"; ls -1 "$1"/*.json | sort -r | tail -n +8 | xargs rm -f`, "sh", dir, day, statePath()]).catch(() => null);
+    }
     // The agents list (propeller-agents) sorts and labels by when each space last did something.
     setShared("propeller.seen", this.state.seen);
     this.saved = text;
