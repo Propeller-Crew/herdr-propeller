@@ -40,7 +40,11 @@ folder is the project's (the vault's MAP.md → «Код», or `~/code/<name>`).
    backticks run). It stands on its own, the new Claude sees nothing of this conversation: the
    context (project, paths, what's decided), the user's request in their own words, what counts as
    done, for code "a branch and a PR, don't merge it yourself", "answer the user briefly, in
-   <their language>".
+   <their language>". And always this paragraph, word for word:
+   «Пам'ять простору: на старті прочитай `python3 ~/.claude/skills/herdr-tabs/memory.py --show`.
+   Рішення Артема, факти й домовленості, що знадобляться іншим сесіям цього проєкту, допиши
+   туди одним рядком: `python3 ~/.claude/skills/herdr-tabs/memory.py --add "…"`. Не звіт і не
+   перелік зробленого, лише те, без чого наступна сесія помилиться.»
 2. **Start it.** argv runs without a shell and Herdr's PATH may be bare, so go through the user's
    shell, and keep a shell after Claude exits:
    `["/bin/zsh", "-ic", "claude \"$(cat <brief>)\"; exec zsh -i"]`
@@ -50,6 +54,13 @@ folder is the project's (the vault's MAP.md → «Код», or `~/code/<name>`).
    `hc label <terminal> propeller.parent=$(python3 ~/.claude/skills/herdr-tabs/here.py | python3 -c 'import json,sys; print(json.load(sys.stdin)["terminal"])')`
 4. **Tell the user in one line** which tab you opened, in which space and what it does.
    It opens in the background; don't switch them to it unless they asked to go there.
+
+## The space's memory
+
+Each space has one memory file all its sessions share (`memory.py`: `--show`, `--add "…"`,
+`~/.claude/herdr-memory/<space id>.md` on the machine the space runs on). Read it before starting
+work in a space; add a line when the user decides something or a fact turns up that the next
+session would otherwise get wrong. Keep it short: replace stale lines rather than piling up.
 
 ## Watch it
 
