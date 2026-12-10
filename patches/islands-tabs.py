@@ -86,7 +86,7 @@ swap('''const enabled = shared("workspace.panels") ?? ["files", "changes"];''',
      '''const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "plan"];''')
 swap('''        .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))''',
      '''        .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-        .child(actionPill("tab-battery", svg("mods/propeller-art/battery-medium.svg").size(15), () => toggleSide(root, "battery"), sideOn(root, "battery")))
+        .child(actionPill("tab-battery", svg("mods/propeller-art/activity.svg").size(16), () => toggleSide(root, "battery"), sideOn(root, "battery")))
         .when(Boolean(shared("propeller.planReady")), el => el.child(actionPill("tab-plan", svg("mods/propeller-art/list-checks.svg").size(15), () => toggleSide(root, "plan"), sideOn(root, "plan"))))''')
 # The side panel is a column of separate blocks («План», «Батарея»): each pill opens or closes its
 # own, both can stay open (one above the other), and the panel hides when the last one closes (10.12).
