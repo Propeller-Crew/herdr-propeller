@@ -986,7 +986,11 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
     for (const p of panes()) {
       if (!p.terminal || !tabs.has(p.tab)) continue;
       const c = this.state.claude[p.terminal];
-      if (!c || this.state.pending[p.terminal] || status.get(p.terminal) !== "idle") continue;
+      // No status at all is a Claude the core doesn't track (a `claude --resume` from before a
+      // restart, in a settled tab): only "idle" let it quit, so 40 of them ran for days in sleeping
+      // spaces, ~20 min CPU each (10.12). Asleep means nothing changed there for a day, so it goes too.
+      const st = status.get(p.terminal);
+      if (!c || this.state.pending[p.terminal] || (st !== "idle" && st != null)) continue;
       this.state.pending[p.terminal] = { session: c.session };
       delete this.state.claude[p.terminal];
       send(p.terminal, "/exit").catch(() => null);
