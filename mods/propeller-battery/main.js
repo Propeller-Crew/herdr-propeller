@@ -576,18 +576,20 @@ export default class Battery extends View {
       return out;
     };
     const clock = (age) => new Date(Date.now() - age * 1000).toTimeString().slice(0, 5);
+    // Groups too, not only the rows in them, go by the chosen tab's measure, biggest first (Artem, 10.12).
+    const total = (list) => this.val({ cpu: list.reduce((a, x) => a + x.cpu, 0), rss: list.reduce((a, x) => a + x.rss, 0) });
     const rows = [
-      ...this.fold(t, "claude", `Claude у Herdr · ${n} ${n === 1 ? "сесія" : "сесій"}`, [...g.claude, ...(g.lone ? [g.lone] : [])], spaceRows),
-      ...this.fold(t, "sims", "Симулятори", sims, () => sims.map((x) => this.row(t, `s-${x.key}`, "smartphone", x.title,
-        x.svc ? "малюють екрани й звук симуляторів; затихнуть, коли їх вимкнути" : `увімкнений ${ago(x.up)}${x.headless ? " · без вікна" : ""}`, x, max))),
-      ...this.fold(t, "browser", "Браузер", browser, () => browser.map((x) => this.row(t, `b-${x.key}`, "globe", x.title,
-        `${x.tip}${x.age ? ` · відкритий з ${clock(x.age)}` : ""}`, x, max))),
-      ...this.fold(t, "apps", "Програми", apps, () => apps.slice(0, 8).map((x) => this.row(t, `a-${x.key}`, "app-window", x.title,
-        [x.age ? (x.age > DAY ? `відкрита ${ago(x.age)} тому` : `відкрита з ${clock(x.age)}`) : null, x.n > 1 ? `${x.n} процесів` : null, GB(x.rss)].filter(Boolean).join(" · "), x, max))),
-      ...this.fold(t, "system", "Система macOS", system, () => [
+      { list: [...g.claude, ...(g.lone ? [g.lone] : [])], make: () => this.fold(t, "claude", `Claude у Herdr · ${n} ${n === 1 ? "сесія" : "сесій"}`, [...g.claude, ...(g.lone ? [g.lone] : [])], spaceRows) },
+      { list: sims, make: () => this.fold(t, "sims", "Симулятори", sims, () => sims.map((x) => this.row(t, `s-${x.key}`, "smartphone", x.title,
+        x.svc ? "малюють екрани й звук симуляторів; затихнуть, коли їх вимкнути" : `увімкнений ${ago(x.up)}${x.headless ? " · без вікна" : ""}`, x, max))) },
+      { list: browser, make: () => this.fold(t, "browser", "Браузер", browser, () => browser.map((x) => this.row(t, `b-${x.key}`, "globe", x.title,
+        `${x.tip}${x.age ? ` · відкритий з ${clock(x.age)}` : ""}`, x, max))) },
+      { list: apps, make: () => this.fold(t, "apps", "Програми", apps, () => apps.slice(0, 8).map((x) => this.row(t, `a-${x.key}`, "app-window", x.title,
+        [x.age ? (x.age > DAY ? `відкрита ${ago(x.age)} тому` : `відкрита з ${clock(x.age)}`) : null, x.n > 1 ? `${x.n} процесів` : null, GB(x.rss)].filter(Boolean).join(" · "), x, max))) },
+      { list: system, make: () => this.fold(t, "system", "Система macOS", system, () => [
         div().px(8).pb(2).text_size(11).text_color(t.dim).child("Служби самої macOS. Закривати не треба: вони затихають самі, коли доробили (індекс, синхронізація)."),
-        ...system.slice(0, 8).map((x) => this.row(t, `y-${x.key}`, "cpu", x.title, x.about, x, max, { wrap: true }))], (cpu) => this.watts(cpu) < 1),
-    ];
+        ...system.slice(0, 8).map((x) => this.row(t, `y-${x.key}`, "cpu", x.title, x.about, x, max, { wrap: true }))], (cpu) => this.watts(cpu) < 1) },
+    ].filter((x) => x.list.length).sort((a, b) => total(b.list) - total(a.list)).flatMap((x) => x.make());
 
     const hints = this.hints.map((h) => {
       const sure = this.sure === h.id, done = this.done[h.id];
