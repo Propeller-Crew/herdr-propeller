@@ -1,7 +1,9 @@
 // Our glass theme in any hue: the teal one (hue 175) is the reference, every colour is that
 // teal turned to the chosen hue. c scales the saturation: 1 as the teal, 0 graphite, up to 1.6.
 // l moves the backgrounds' lightness, -1 to 1 (0 as the teal); the text stays put, so it stays readable.
-// The accent sits opposite the canvas on the wheel (orange for teal), and stays orange for graphite.
+// The accent sits opposite the canvas on the wheel (orange for teal), and stays orange for graphite;
+// where "opposite" lands in mustard and olive (a blue canvas: 218° gave #c8c841, Artem 10.12), it's
+// orange too. Or the one chosen in the picker: a = its hue (absent: this automatic one).
 
 const hex = (n) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
 export function hsl(h, s, l, a) {
@@ -24,10 +26,23 @@ export const PRESETS = [
 // What the picker shows for a choice: a mid-tone of its canvas.
 export const swatch = ({ h, c, l = 0 }) => hsl(h, Math.min(100, 10 + 45 * c), 50 + 8 * l);
 
-export function colors({ h, c, l = 0 }, dark) {
+// The accents to pick from, besides «Авто».
+export const ACCENTS = [
+  { name: "Помаранч", a: 20 }, { name: "Корал", a: 5 }, { name: "Рожевий", a: 330 }, { name: "Фіолет", a: 265 },
+  { name: "Синій", a: 215 }, { name: "Бірюза", a: 175 }, { name: "Зелений", a: 140 },
+];
+const OLIVE = (x) => { const k = ((x % 360) + 360) % 360; return k >= 40 && k <= 100; };
+export function accentOf({ h, c, a }, dark) {
+  if (typeof a === "number") return dark ? hsl(a, 57, 64) : hsl(a, 55, 52);
+  if (!c) return dark ? "#d89470" : "#c8663f";
+  const k = h + (dark ? 206 : 202);
+  return OLIVE(k) ? (dark ? "#d89470" : "#c8663f") : dark ? hsl(k, 57, 64) : hsl(k, 55, 52);
+}
+
+export function colors({ h, c, l = 0, a }, dark) {
   const d = h - 175, s = (x) => Math.min(100, x * c);
   const L = (x, k) => Math.max(0, Math.min(100, x + k * l));
-  const accent = c ? (dark ? hsl(h + 206, 57, 64) : hsl(h + 202, 55, 52)) : dark ? "#d89470" : "#c8663f";
+  const accent = accentOf({ h, c, a }, dark);
   if (dark) {
     const ink = h + 48; // the text's cool grey, turned with the rest
     return {

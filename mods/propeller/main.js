@@ -138,7 +138,7 @@ export default class Propeller extends View {
       const pick = shared("propeller.colors.pick");
       if (pick && pick.at !== this.pickAt) {
         this.pickAt = pick.at;
-        cx.spawn(async () => { await this.paint({ h: pick.h, c: pick.c, l: pick.l ?? 0 }, true); });
+        cx.spawn(async () => { await this.paint({ h: pick.h, c: pick.c, l: pick.l ?? 0, ...(typeof pick.a === "number" ? { a: pick.a } : {}) }, true); });
       }
       // A request from another machine's Claude (bin/mac-ask), clicked or declined in the sidebar.
       for (const [key, fn] of [["propeller.macAsk.take", (a, cx) => this.takeAsk(a, cx)], ["propeller.macAsk.decline", (a) => this.dropAsk(a, "declined")]]) {

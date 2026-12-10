@@ -24,7 +24,7 @@ workspace app. Built as Herdr mods and config, not a fork, so Herdr's updates ke
   starts another Claude there with a brief, then watches it (`hc wait`) and brings back the result.
 - **Glass layout** in light and dark, following the system. Its colours are yours to pick:
   right-click the octopus card → «Кольори…» for a hue wheel and ready palettes (teal, sky,
-  indigo, violet, rose, sand, moss, graphite), plus saturation and lightness sliders; both
+  indigo, violet, rose, sand, moss, graphite), plus saturation and lightness sliders, and the accent (automatic, or one of seven); both
   appearances change together, and the text keeps its contrast.
 - **New spaces start with Claude.** Cmd+N and the sidebar's + open a space in the shown
   profile's folder with Claude running; Cmd+T stays a plain terminal tab.
