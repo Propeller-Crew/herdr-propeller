@@ -362,7 +362,7 @@ export default class Battery extends View {
   val(g) { return this.mode === "memory" ? g.rss : this.mode === "cpu" ? g.cpu : this.watts(g.cpu); }
   // Of the whole processor, not of one core as ps and Activity Monitor count: Dia's "65%" read as
   // two thirds of the CPU, while it was 6.5% of this Mac's 10 cores (Artem, 10.12).
-  pct(g) { const p = g.cpu / (this.cores || 1); return `${p < 10 && p >= 0.05 ? p.toFixed(1).replace(".", ",") : Math.round(p)}% процесора`; }
+  pct(g) { const p = g.cpu / (this.cores || 1); return `${p < 10 && p >= 0.05 ? p.toFixed(1).replace(".", ",") : Math.round(p)}%`; }
   big(g) { return this.mode === "memory" ? GB(g.rss) : this.mode === "cpu" ? this.pct(g) : this.wText(g.cpu); }
   small(g) { return this.mode === "cpu" ? this.wText(g.cpu) : this.pct(g); }
   heat(g, many = 1) {
@@ -512,9 +512,9 @@ export default class Battery extends View {
       .children(rows)
       .child(div().pt(10).px(4).text_size(10.5).text_color(t.dim)
         .child(`${{
-          energy: `≈ Вт — скільки з того, що ноут бере понад ~${IDLE_W} Вт простою (екран, система), припадає на рядок за його часткою процесора за останні 2 хв; екран і відеокарту окремо не видно.`,
-          memory: "Пам'ять — скільки оперативки тримають процеси рядка зараз (RSS). Спільну памʼять кількох процесів може бути пораховано двічі, тож суми трохи завищені. Батарею памʼять майже не садить, а от коли її бракує, Mac пише на диск і гріється.",
-          cpu: `% процесора — частка всього процесора (${this.cores || "?"} ядер) за останні 2 хв: 100% = усі ядра зайняті повністю. Монітор активності рахує інакше, від одного ядра, тож там ті самі цифри в ${this.cores || "N"} разів більші.`,
+          energy: `≈ Вт — скільки з того, що ноут бере понад ~${IDLE_W} Вт простою (екран, система), припадає на рядок за його часткою процесора за останні 2 хв; екран і відеокарту окремо не видно. % — частка всього процесора (${this.cores || "?"} ядер).`,
+          memory: `Пам'ять — скільки оперативки тримають процеси рядка зараз (RSS). Спільну памʼять кількох процесів може бути пораховано двічі, тож суми трохи завищені. Батарею памʼять майже не садить, а от коли її бракує, Mac пише на диск і гріється. % — частка всього процесора (${this.cores || "?"} ядер).`,
+          cpu: `% — частка всього процесора (${this.cores || "?"} ядер) за останні 2 хв: 100% = усі ядра зайняті повністю. Монітор активності рахує інакше, від одного ядра, тож там ті самі цифри в ${this.cores || "N"} разів більші.`,
         }[this.mode]} Сесії, з якими ти зараз працюєш, не пропоную.${this.cost ? ` Сам замір: ${this.cost} мс раз на 2 хв, лише поки картка відкрита.` : ""}`)));
   }
 }
