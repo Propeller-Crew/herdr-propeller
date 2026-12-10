@@ -145,6 +145,13 @@ export default class Propeller extends View {
         const a = shared(key);
         if (a?.at && a.at !== this[key]) { this[key] = a.at; setShared(key, null); cx.spawn(async (cx) => { await fn(a, cx); }); }
       }
+      // «Приспати» / «Закрити їх» from the «Батарея» card (mods/propeller-battery).
+      const doze = shared("propeller.doze");
+      if (doze?.at && doze.at !== this.dozeAt) {
+        this.dozeAt = doze.at;
+        setShared("propeller.doze", null);
+        this.dozeNow(doze.id);
+      }
       // "Звільнити RAM" from the card's menu (propeller-menu).
       const free = shared("propeller.free");
       if (free && free !== this.freeAsked) {
@@ -426,6 +433,9 @@ ${JSON.stringify(todo, null, 1)}`.replaceAll("/<id>.", only ? `/<id>-${Date.now(
     // plain shell for its whole run. For those, the state from its own session file
     // (busy / waiting / idle), for the sidebar: shared("propeller.claudeStatus") = {terminal: {status, at}}.
     const quiet = {};
+    // This Mac's terminals by shell pid, for the «Батарея» card (mods/propeller-battery): it groups
+    // processes by Herdr space without asking hc itself.
+    const procs = {};
     for (const t of terminals()) {
       if (t.state !== "live") continue;
       const addr = t.address;
@@ -437,6 +447,7 @@ ${JSON.stringify(todo, null, 1)}`.replaceAll("/<id>.", only ? `/<id>-${Date.now(
         g = JSON.parse(r.stdout);
       } catch { continue; }
       const fg = g.foreground;
+      if (!machineOf(addr) && g.pid) procs[g.pid] = { t: addr, fg: fg?.pid ?? null, ms: g.status_ms ?? null, st: g.status?.state ?? null };
       const prev = this.state.claude[addr];
       // By argv too: Claude Code's process title is its version ("2.1.325"), not "claude" (16.11).
       if (fg && [fg.name, (fg.argv ?? [])[0]?.split("/").pop()].some((n) => /claude/i.test(n ?? ""))) {
@@ -471,6 +482,7 @@ ${JSON.stringify(todo, null, 1)}`.replaceAll("/<id>.", only ? `/<id>-${Date.now(
         delete this.state.claude[addr];
       }
     }
+    if (JSON.stringify(procs) !== JSON.stringify(shared("propeller.procs") ?? {})) setShared("propeller.procs", procs);
     const was = shared("propeller.claudeStatus") ?? {};
     if (JSON.stringify(was) !== JSON.stringify(quiet)) setShared("propeller.claudeStatus", quiet);
     // Forget terminals that are closed for good. Keep the rest while the core reports none
@@ -962,6 +974,17 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
       n += 1;
     }
     this.freed = { n, at: Date.now() };
+  }
+
+  // From the «Батарея» card, after Artem confirmed it. An awake space sleeps as if dragged into
+  // «Сплять» (sleep() settles it and quits its idle Claudes on the next tick; opening it wakes it).
+  // One already asleep whose Claudes outlived it: the same quitClaude again, now, with its own rules
+  // (which statuses go, and never over a message left unsent in the prompt).
+  dozeNow(id) {
+    const s = spaces().find((x) => x.id === id);
+    if (!s || s.active) return;
+    if (!this.sleeping(s)) this.state.dozed[s.id] = "away";
+    else this.quitClaude(s);
   }
 
   // What the octopus does: waves when an agent waits on you, spins its propeller while one

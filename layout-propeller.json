@@ -158,16 +158,44 @@
                       "content": {
                         "mod": "changes"
                       }
-                    },
-                    {
-                      "id": "plan",
-                      "type": "block",
-                      "content": {
-                        "mod": "propeller-plan"
-                      }
                     }
                   ],
-                  "active": "files"
+                  "active": "files",
+                  "hidden": true
+                },
+                {
+                  "id": "plan",
+                  "type": "block",
+                  "content": {
+                    "mod": "propeller-plan"
+                  },
+                  "size": {
+                    "weight": 3
+                  },
+                  "min": 160,
+                  "radius": 14,
+                  "border": {
+                    "width": 1,
+                    "color": "border"
+                  },
+                  "hidden": true
+                },
+                {
+                  "id": "battery",
+                  "type": "block",
+                  "content": {
+                    "mod": "propeller-battery"
+                  },
+                  "size": {
+                    "weight": 2
+                  },
+                  "min": 160,
+                  "radius": 14,
+                  "border": {
+                    "width": 1,
+                    "color": "border"
+                  },
+                  "hidden": true
                 }
               ],
               "size": {
@@ -175,7 +203,8 @@
               },
               "min": 280,
               "max": 900,
-              "hidden": true
+              "hidden": true,
+              "gap": 12
             }
           ],
           "padding": 0,

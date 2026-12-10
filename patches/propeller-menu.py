@@ -17,8 +17,15 @@ def rep(a, b):
         sys.exit(f"propeller-menu patch did not apply, the shipped menu changed near: {a[:70]}")
     s = s.replace(a, b, 1)
 
-rep('import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec } from "herdr";',
-    '''import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, shared, setShared } from "herdr";
+# The herdr import gains shared and setShared, whatever else the shipped menu imports (0.1.21 added window).
+import re
+m = re.search(r'import \{([^}]*)\} from "herdr";', s)
+if not m: sys.exit("propeller-menu patch did not apply, no herdr import in the shipped menu")
+names = [x.strip() for x in m.group(1).split(",") if x.strip()]
+names += [x for x in ("shared", "setShared") if x not in names]
+s = s[:m.start()] + 'import { ' + ", ".join(names) + ' } from "herdr";' + s[m.end():]
+rep('import { ' + ", ".join(names) + ' } from "herdr";',
+    'import { ' + ", ".join(names) + ''' } from "herdr";
 
 // --- Propeller: profiles and sleep (same rules as mods/propeller-agents) ---
 const SLEEP = "propeller-sleep";
@@ -91,11 +98,13 @@ rep('''        ["Rename", "space.rename", { id: tg.id }],
         ["Ще один Claude", "tab.new", { space: tg.id, folder: placeOf(tg.id), argv: ["claude"] }],
         ...(git ? [["Claude в окремій гілці", "tab.new", { space: tg.id, folder: placeOf(tg.id), argv: ["claude", "-w"] }]] : []),
         ...(git''')
-rep('''function menuIcon(command) {''', '''function menuIcon(command, args) {
+# 0.1.21 passes args to menuIcon itself; older menus get them here.
+s = s.replace('''function menuIcon(command) {''', '''function menuIcon(command, args) {''', 1)
+s = s.replace('''.child(svg(menuIcon(it[1]))''', '''.child(svg(menuIcon(it[1], it[2]))''', 1)
+rep('''function menuIcon(command, args) {''', '''function menuIcon(command, args) {
   if (command === "propeller.profile") return `mods/propeller-art/${args.to === "work" ? "briefcase" : "house"}.svg`;
   if (command === "propeller.sleep") return `mods/propeller-art/${args.on ? "moon" : "sun"}.svg`;
   if (command === "tab.new" && args?.argv?.[0] === "claude") return args.argv[1] === "-w" ? "mods/workspace-chrome/git-branch.svg" : "icons/claude.svg";''')
-rep('''.child(svg(menuIcon(it[1]))''', '''.child(svg(menuIcon(it[1], it[2]))''')
 rep('''    else run(it[1], it[2]);''', '''    else if (it[1].startsWith("propeller.")) propellerRun(it[1], it[2]);
     else run(it[1], it[2]);''')
 rep('''    case "tab":''', '''    case "close": {
