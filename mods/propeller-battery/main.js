@@ -13,6 +13,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, theme, exec, home, shared, setShared, layout, run, checking } from "herdr";
+import * as fs from "fs/promises";
 
 const ART = "mods/propeller-art";
 const POLL = 120000;
@@ -113,10 +114,29 @@ const SYS = {
   "com.apple.DriverKit-AppleBCMWLAN": "драйвер Wi‑Fi", lsd: "реєстр програм", opendirectoryd: "облікові записи", tccd: "дозволи програм", secd: "Keychain", sysmond: "моніторинг системи",
 };
 // Programs with a name that says little: what they are.
-const NAMES = [[/^herdr-core$/, "Herdr: ядро терміналів"], [/tailscale/i, "Tailscale (VPN)"], [/^node$/, "Node.js"], [/^python3?(\.\d+)?$/i, "Python"]];
+// The third field: the app whose icon it borrows.
+const NAMES = [[/^herdr-core$/, "Herdr: ядро терміналів", "/Applications/Herdr.app"], [/tailscale/i, "Tailscale (VPN)", "/Applications/Tailscale.app"],
+  [/^node$/, "Node.js"], [/^python3?(\.\d+)?$/i, "Python"]];
 const nice = (n) => NAMES.find(([re]) => re.test(n))?.[1] ?? n;
+const borrowed = (n) => NAMES.find(([re]) => re.test(n))?.[2];
 const IDLE_W = 3;
 const MODES = { energy: "Енергія", memory: "Пам'ять", cpu: "Процесор" }; // what the Mac takes doing nothing (screen, system): not shared out among processes
+
+// An app's own icon, drawn by macOS into a 64 px PNG once and kept in ~/.config/herdr-app/app-icons
+// (Herdr shows images only from its own folder). ~0.2 s of CPU per app, the first time only.
+const ICON_JS = `ObjC.import("AppKit");
+function run(argv) {
+  const img = $.NSWorkspace.sharedWorkspace.iconForFile(argv[0]);
+  const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, 64, 64, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
+  $.NSGraphicsContext.saveGraphicsState;
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
+  img.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, 64, 64), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1);
+  $.NSGraphicsContext.restoreGraphicsState;
+  return rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(argv[1], true);
+}`;
+const iconFile = (app) => `app-icons/${app.replace(/[^\p{L}\p{N}._-]/gu, "_")}.png`;
+// The .app a process runs from: its path up to the first ".app".
+const bundleOf = (comm) => { const i = comm.indexOf(".app/"); return i > 0 ? comm.slice(0, i + 4) : null; };
 
 let KEEP = globalThis.__propellerBatteryKeep ??= []; // survives a reload, so init can cancel the old timers
 const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
@@ -134,6 +154,7 @@ export default class Battery extends View {
     this.sure = null;     // hint id waiting for the second click
     this.done = {};       // hint id -> text after its action
     this.names = {};      // simulator UDID -> name
+    this.appIcons = {};   // app name -> "app-icons/<name>.png", or false when there's none
     this.open = new Set(); // spaces unfolded to their tabs
     // What the list is sorted by and shows big, as Activity Monitor's tabs (Artem, 10.12); kept.
     try { this.mode = localStorage.getItem("mode") ?? "energy"; } catch { this.mode = "energy"; }
@@ -172,6 +193,8 @@ export default class Battery extends View {
         this.mem = await memory();
         await this.group(ps);
         this.cost = Date.now() - t0 + this.psMs;
+        // Icons after the numbers are on screen, never holding them up.
+        if (this.iconsTodo?.length) cx.spawn(async (cx) => { await this.fetchIcons(this.iconsTodo); cx.notify(); });
         this.prev = { at: Date.now(), cpu: new Map([...ps].map(([p, x]) => [p, x.cpu])) };
       } catch (e) { console.log("battery:", e?.message ?? e); }
       this.busy = false;
@@ -205,6 +228,8 @@ export default class Battery extends View {
       // (right after a start): still a Herdr terminal, so never offered as «без вкладки».
       else if (shells[pid] || /herdr-core$/.test(ps.get(x.ppid)?.comm ?? "")) o = { kind: "term", key: shells[pid]?.t ?? null };
       else if (/launchd_sim$/.test(x.comm)) o = { kind: "sim", key: pid };
+      // CoreSimulator's own services (SimMetalHost draws, SimRenderServer…): the simulators' cost too.
+      else if (/\/CoreSimulator\.framework\/|\/Sim[A-Z]\w+$/.test(x.comm)) o = { kind: "simsvc", key: 0 };
       else if (/qemu-system/.test(x.comm)) o = { kind: "android", key: pid };
       else o = owner(x.ppid, depth + 1);
       memo.set(pid, o);
@@ -242,7 +267,8 @@ export default class Battery extends View {
           const sh = byAddr.get(o.key);
           if (sh && sh.st !== "working" && sh.st !== "blocked" && Date.now() - (sh.ms ?? 0) > HOUR * 1000) g.idle.add(o.key);
         }
-      } else if (o?.kind === "sim") add(`sim:${o.key}`, { kind: "sim", root: ps.get(o.key) }, x);
+      } else if (o?.kind === "simsvc") add("simsvc", { kind: "sim", title: "Служби симуляторів", svc: true }, x);
+      else if (o?.kind === "sim") add(`sim:${o.key}`, { kind: "sim", root: ps.get(o.key) }, x);
       else if (o?.kind === "android") add(`android:${o.key}`, { kind: "android", root: ps.get(o.key) }, x);
       else if (name === "claude" || ps.get(x.ppid)?.comm.split("/").pop() === "claude") {
         // A Claude (or its MCP helper) outside every Herdr tab: `claude -p` from a script, or one whose tab is gone.
@@ -252,24 +278,28 @@ export default class Battery extends View {
       } else {
         const app = appOf(x.comm), sys = isSystem(x.comm);
         if (app && running.has(app) && !sys)
-          add(`app:${app}`, { kind: BROWSERS[app] ? "browser" : "app", title: app, tip: BROWSERS[app] }, x);
+          add(`app:${app}`, { kind: BROWSERS[app] ? "browser" : "app", title: app, tip: BROWSERS[app], app, bundle: mainApp(x.comm) === app ? bundleOf(x.comm) : undefined }, x);
         else if (!app && !sys)
-          add(`app:${name}`, { kind: "app", title: nice(name) }, x); // a program outside any .app: node, python, a CLI
+          add(`app:${name}`, { kind: "app", title: nice(name), ...(borrowed(name) ? { app: nice(name), bundle: borrowed(name) } : {}) }, x); // a program outside any .app: node, python, a CLI
         else if (app && !sys)
           // An app's helper while the app itself is closed: a background service of it.
-          add(`bgapp:${app}`, { kind: "system", title: `${app} (фон)`, about: `фонова служба; сама програма ${app} закрита` }, x);
+          add(`bgapp:${app}`, { kind: "system", title: `${app} (фон)`, about: `фонова служба; сама програма ${app} закрита`, app, bundle: bundleOf(x.comm) }, x);
         else {
           const key = app && !SYS[name] ? app : name;
           add(`sys:${key}`, { kind: "system", title: key, about: SYS[key] ?? SYS[name] ?? (/Safari/.test(x.comm) ? "служба Safari, працює й при закритому Safari" : "служба macOS") }, x);
         }
       }
     }
+    for (const x of ps.values()) { const a = mainApp(x.comm); const g = a && groups.get(`app:${a}`); if (g && !g.bundle) g.bundle = bundleOf(x.comm); }
+    // The list's own apps first, background services after.
+    this.iconsTodo = [...groups.values()].filter((g) => g.app && g.bundle && !(g.app in this.appIcons))
+      .sort((a, b) => (a.kind === "system") - (b.kind === "system") || b.cpu - a.cpu);
     // When each open app started: Safari opening by itself shows here with its time (Artem, 10.12).
     for (const x of ps.values()) { const a = mainApp(x.comm); const g = a && groups.get(`app:${a}`); if (g && x.age && !(g.age > x.age)) g.age = x.age; }
 
     // Simulators: their device's name (device.plist, once per device) and whether Simulator.app is open.
     for (const g of groups.values()) {
-      if (g.kind === "sim") {
+      if (g.kind === "sim" && !g.svc) {
         const udid = await this.udid(g.root.pid);
         g.udid = udid;
         g.title = (udid && await this.simName(udid)) ?? "Симулятор iOS";
@@ -314,6 +344,26 @@ export default class Battery extends View {
     if (stale.length)
       hints.push({ id: "lonely", text: `Claude без вкладки, без дій понад добу: ${stale.length} (${GB(stale.reduce((a, x) => a + x.rss, 0))})`, act: "Завершити", run: () => this.kill(stale.map((x) => x.pid)) });
     this.hints = hints;
+  }
+
+  // Icons for apps not seen before: a file already made, else drawn now (at most 12 at a time, in the background).
+  async fetchIcons(list) {
+    let made = 0;
+    for (const g of list) {
+      if (g.app in this.appIcons) continue;
+      const rel = iconFile(g.app), path = `${home()}/.config/herdr-app/${rel}`;
+      if (await fs.exists(path).catch(() => false)) { this.appIcons[g.app] = rel; continue; }
+      if (made >= 12) continue;
+      made += 1;
+      await fs.mkdir(`${home()}/.config/herdr-app/app-icons`, { recursive: true }).catch(() => null);
+      this.appIcons[g.app] = false; // asked once per run, even if it fails
+      // macOS draws any app's icon (Assets.car too); stdin closed, as Herdr's exec leaves it open.
+      await exec("/bin/sh", ["-c", 'exec /usr/bin/osascript -l JavaScript -e "$1" "$2" "$3" </dev/null', "sh", ICON_JS, g.bundle, path], { timeout: 8000 }).catch(() => null);
+      // Else the bundle's own .icns.
+      if (!(await fs.exists(path).catch(() => false)))
+        await exec("/bin/sh", ["-c", 'f=$(/usr/bin/plutil -extract CFBundleIconFile raw "$1/Contents/Info.plist" 2>/dev/null) && f="$1/Contents/Resources/${f%.icns}.icns" && [ -f "$f" ] && /usr/bin/sips -s format png -Z 64 "$f" --out "$2" >/dev/null </dev/null', "sh", g.bundle, path], { timeout: 8000 }).catch(() => null);
+      if (await fs.exists(path).catch(() => false)) this.appIcons[g.app] = rel;
+    }
   }
 
   // launchd_sim runs from .../CoreSimulator/Devices/<UDID>/...: its path is in the full command line.
@@ -387,7 +437,8 @@ export default class Battery extends View {
   sorted(list) { return [...list].sort((a, b) => this.val(b) - this.val(a)); }
 
   // A space's own icon from the sidebar (shared "space.icons": an image or a tinted glyph), else ours.
-  icon(t, name, space) {
+  icon(t, name, space, app) {
+    if (app && this.appIcons[app]) return image(this.appIcons[app]).size(16).flex_none();
     const ic = space && (shared("space.icons") ?? {})[space.id];
     if (ic?.image) return image(ic.image).size(16).flex_none().rounded(4);
     if (ic?.glyph) return svg(ic.glyph).size(15).flex_none().text_color(ic.color ?? t.muted);
@@ -399,7 +450,7 @@ export default class Battery extends View {
     const hot = heat === 2 ? t.blocked : heat === 1 ? t.working : t.accent;
     return h_flex().id(id).gap(9).pl(opts.indent ? 30 : 8).pr(8).py(5).rounded(7).items_center().hover((x) => x.bg(t.raised))
       .when(opts.chevron != null, (el) => el.child(svg(`${ART}/chevron-${opts.chevron ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)))
-      .child(this.icon(t, icon, opts.space))
+      .child(this.icon(t, icon, opts.space, g.app))
       .child(v_flex().min_w(0).flex_1().gap(1)
         .child(div().truncate().text_size(opts.indent ? 12 : 12.5).text_color(t.foreground).child(title))
         .when(Boolean(sub), (el) => el.child(div().when(!opts.wrap, (d) => d.truncate()).text_size(11).text_color(opts.warn ? t.working : t.dim).child(sub))))
@@ -518,7 +569,7 @@ export default class Battery extends View {
     const rows = [
       ...this.fold(t, "claude", `Claude у Herdr · ${n} ${n === 1 ? "сесія" : "сесій"}`, [...g.claude, ...(g.lone ? [g.lone] : [])], spaceRows),
       ...this.fold(t, "sims", "Симулятори", sims, () => sims.map((x) => this.row(t, `s-${x.key}`, "smartphone", x.title,
-        `увімкнений ${ago(x.up)}${x.headless ? " · без вікна" : ""}`, x, max))),
+        x.svc ? "малюють екрани й звук симуляторів; затихнуть, коли їх вимкнути" : `увімкнений ${ago(x.up)}${x.headless ? " · без вікна" : ""}`, x, max))),
       ...this.fold(t, "browser", "Браузер", browser, () => browser.map((x) => this.row(t, `b-${x.key}`, "globe", x.title,
         `${x.tip}${x.age ? ` · відкритий з ${clock(x.age)}` : ""}`, x, max))),
       ...this.fold(t, "apps", "Програми", apps, () => apps.slice(0, 8).map((x) => this.row(t, `a-${x.key}`, "app-window", x.title,
