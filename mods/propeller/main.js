@@ -978,22 +978,13 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
 
   // From the «Батарея» card, after Artem confirmed it. An awake space sleeps as if dragged into
   // «Сплять» (sleep() settles it and quits its idle Claudes on the next tick; opening it wakes it).
-  // One already asleep whose Claudes outlived it: each that isn't working or waiting quits now and
-  // comes back with --resume when the space is opened.
+  // One already asleep whose Claudes outlived it: the same quitClaude again, now, with its own rules
+  // (which statuses go, and never over a message left unsent in the prompt).
   dozeNow(id) {
     const s = spaces().find((x) => x.id === id);
     if (!s || s.active) return;
-    if (!this.sleeping(s)) { this.state.dozed[s.id] = "away"; return; }
-    const tabs = new Set(s.tabs.map((t) => t.id));
-    const status = new Map(terminals().map((t) => [t.address, t.status]));
-    for (const p of panes()) {
-      if (!p.terminal || !tabs.has(p.tab)) continue;
-      const c = this.state.claude[p.terminal], st = status.get(p.terminal);
-      if (!c || this.state.pending[p.terminal] || st === "working" || st === "blocked") continue;
-      this.state.pending[p.terminal] = { session: c.session };
-      delete this.state.claude[p.terminal];
-      send(p.terminal, "/exit").catch(() => null);
-    }
+    if (!this.sleeping(s)) this.state.dozed[s.id] = "away";
+    else this.quitClaude(s);
   }
 
   // What the octopus does: waves when an agent waits on you, spins its propeller while one

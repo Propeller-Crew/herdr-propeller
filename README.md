@@ -53,8 +53,8 @@ workspace app. Built as Herdr mods and config, not a fork, so Herdr's updates ke
   (`Authorization: Bearer <token>`, 600) with a Propeller Tasks token (read, write).
 - **«Батарея»: what drains the battery.** A pill in the tab bar (and, on battery, the watts in the
   status bar) opens a block in the side panel: how many watts the Mac draws now, % and time left;
-  who uses the CPU, grouped as people think of it (Claude by Herdr space with idle sessions,
-  simulators by device name and uptime, the browser in one line, the rest); and what can go
+  who takes it, in ≈ W and % CPU, in folding groups: Claude by Herdr space (click: its tabs),
+  simulators by device name and uptime, the browser, apps, and macOS's own services with what each does; and what can go
   (a simulator with no window for over an hour, Claudes alive in a sleeping space, a space idle for a
   day), each closed with a confirmed click. Spaces you're working in are never offered. It measures
   only while open, once in 2 min, with one `ps` and one `ioreg`. The side panel is a column of

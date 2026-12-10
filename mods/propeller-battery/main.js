@@ -1,7 +1,8 @@
 // «Батарея»: що садить батарею, у правій панелі поруч із «Планом» (кожен блок відкривається окремо,
 // можна обидва). Зверху: скільки ноут бере зараз (ioreg AppleSmartBattery), % і час до нуля. Далі —
-// хто їсть, людською мовою: Claude за просторами Herdr, симулятори, браузер одним рядком, решта
-// програм. Унизу: що можна закрити, з дією одним кліком після підтвердження.
+// хто їсть, людською мовою і в ≈ Вт: Claude за просторами Herdr (клік — їхні вкладки), симулятори,
+// браузер, програми, служби macOS з поясненням. Групи згортаються. Зверху — що можна закрити, з дією
+// після підтвердження.
 //
 // Дешево, бо картка, що міряє батарею, не має її садити (10.12: ноут брав 18 Вт замість 5–8):
 // - рахує лише поки блок видно, раз на 2 хв (і одразу, коли його відкрили);
@@ -70,9 +71,38 @@ async function processes() {
   return list;
 }
 
-// The app a process belongs to: the outermost "X.app" in its path, else its own name.
-const appOf = (comm) => comm.match(/\/([^/]+)\.app\//)?.[1] ?? comm.split("/").pop();
-const BROWSERS = { Dia: "Shift+Esc — Task Manager вкладок", "Google Chrome": "Shift+Esc — диспетчер завдань", Arc: "Shift+Esc — Task Manager", Safari: "Window → Activity" };
+// An app's own process: ".../X.app/Contents/MacOS/X" with no app nested in it (its helpers are
+// ".../X.app/.../Helper.app/..."). The browser and the other apps count only while that one runs:
+// closed Safari left SafariLinkExtension & co., and the card kept showing «Safari» (Artem, 10.12).
+const mainApp = (comm) => { const m = comm.match(/\/([^/]+)\.app\/Contents\/MacOS\/[^/]+$/); return m && comm.split(".app/").length === 2 ? m[1] : null; };
+const appOf = (comm) => comm.match(/\/([^/]+)\.app\//)?.[1] ?? null;
+// macOS itself: its daemons and its own background apps (Dock, ControlCenter), not its user apps
+// (/System/Applications, Safari in /System/Cryptexes/App).
+const isSystem = (comm) => !comm.startsWith("/") || /^\/(System\/Library|System\/Cryptexes\/App\/usr|Library\/PrivateFrameworks|Library\/Apple|usr|sbin|bin)\//.test(comm);
+const BROWSERS = { Dia: "Shift+Esc — Task Manager: яка вкладка їсть", "Google Chrome": "Shift+Esc — диспетчер вкладок", Arc: "Shift+Esc — Task Manager вкладок", Safari: "Window → Activity: яка вкладка їсть" };
+// macOS's own services, in words: what each does, so it's clear there's nothing to close.
+const SYS = {
+  WindowServer: "малює все на екрані: більше вікон, анімацій і зовнішніх моніторів — більше роботи",
+  kernel_task: "ядро macOS; коли ноут гарячий, навмисно бере CPU, щоб охолонути",
+  mds_stores: "Spotlight індексує файли (після великих змін на диску)", mds: "Spotlight: керує індексом", mdworker_shared: "Spotlight читає нові файли", mdworker: "Spotlight читає нові файли",
+  duetexpertd: "Siri-підказки: вчиться, які програми й контакти ти береш", syspolicyd: "Gatekeeper: перевіряє підписи програм і скриптів (багато під час збірок)",
+  trustd: "перевіряє сертифікати сайтів і підписи", contactsd: "Контакти: синхронізація з iCloud", AddressBookSourceSync: "Контакти: синхронізація з iCloud",
+  cloudd: "iCloud синхронізує дані", bird: "iCloud Drive синхронізує файли", fileproviderd: "iCloud Drive / Dropbox: стежить за файлами",
+  photolibraryd: "Фото: обробляє медіатеку (після імпорту чи синхронізації з iCloud), затихне сам",
+  managedcorespotlightd: "Spotlight індексує дані програм (пошта, нотатки)", corespotlightd: "Spotlight індексує дані програм",
+  ecosystemd: "звʼязок з iPhone і iPad (Handoff, Continuity)", photoanalysisd: "Фото: розпізнає обличчя й предмети", mediaanalysisd: "Фото: аналізує медіатеку", coreaudiod: "звук", bluetoothd: "Bluetooth",
+  backupd: "Time Machine робить копію", softwareupdated: "перевіряє оновлення macOS", logd: "системний журнал", distnoted: "сповіщення між програмами",
+  cfprefsd: "налаштування програм", launchd: "запускає служби", ControlCenter: "Пункт керування в меню-барі", Spotlight: "пошук Spotlight",
+  nsurlsessiond: "фонові завантаження програм", corespeechd: "Siri слухає «Hey Siri»", assistantd: "Siri", sharingd: "AirDrop і Handoff",
+  powerd: "живлення й сон", runningboardd: "керує фоновими процесами", symptomsd: "стежить за мережею", locationd: "геолокація",
+  CommCenter: "дзвінки й SMS з iPhone", remindd: "Нагадування", calaccessd: "Календар", suggestd: "підказки в пошуку й пошті",
+  "com.apple.WebKit.WebContent": "вміст веб-сторінок (Пошта, віджети, превʼю)", SafariLinkExtension: "превʼю посилань у Повідомленнях і Нотатках",
+  "com.apple.DriverKit-AppleBCMWLAN": "драйвер Wi‑Fi", lsd: "реєстр програм", opendirectoryd: "облікові записи", tccd: "дозволи програм", secd: "Keychain", sysmond: "моніторинг системи",
+};
+// Programs with a name that says little: what they are.
+const NAMES = [[/^herdr-core$/, "Herdr: ядро терміналів"], [/tailscale/i, "Tailscale (VPN)"], [/^node$/, "Node.js"], [/^python3?(\.\d+)?$/i, "Python"]];
+const nice = (n) => NAMES.find(([re]) => re.test(n))?.[1] ?? n;
+const IDLE_W = 3; // what the Mac takes doing nothing (screen, system): not shared out among processes
 
 let KEEP = globalThis.__propellerBatteryKeep ??= []; // survives a reload, so init can cancel the old timers
 const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
@@ -90,6 +120,9 @@ export default class Battery extends View {
     this.sure = null;     // hint id waiting for the second click
     this.done = {};       // hint id -> text after its action
     this.names = {};      // simulator UDID -> name
+    this.open = new Set(); // spaces unfolded to their tabs
+    // Sections folded by hand, kept across restarts; «Система macOS» starts folded.
+    try { this.folds = JSON.parse(localStorage.getItem("folds") ?? "{}") ?? {}; } catch { this.folds = {}; }
     if (checking()) return;
     // The only timer: a look at the layout every 2 s (no process, no file), and a measure when the
     // block has just been opened or 2 minutes went by while it's open.
@@ -134,13 +167,15 @@ export default class Battery extends View {
 
     // Herdr's terminals: shell pid -> {t: address, fg, ms: status time, st: status} (mod propeller).
     const shells = shared("propeller.procs") ?? {};
+    const byAddr = new Map(Object.values(shells).map((s) => [s.t, s]));
     const paneOf = new Map(panes().filter((p) => p.terminal).map((p) => [p.terminal, p.tab]));
     const spaceOfTab = new Map(spaces().flatMap((s) => s.tabs.map((t) => [t.id, s])));
     const folders = shared("space-folders")?.[""]?.of ?? {};
     const seen = shared("propeller.seen") ?? {};
+    const running = new Set([...ps.values()].map((x) => mainApp(x.comm)).filter(Boolean));
 
     // Each process to its nearest ancestor that tells what it is: a Herdr terminal, a booted
-    // simulator, a Claude without a tab, an app.
+    // simulator, an Android emulator.
     const memo = new Map();
     const owner = (pid, depth = 0) => {
       if (memo.has(pid)) return memo.get(pid);
@@ -159,8 +194,8 @@ export default class Battery extends View {
 
     const groups = new Map();
     const add = (key, base, x) => {
-      const g = groups.get(key) ?? { key, cpu: 0, rss: 0, n: 0, pids: [], ...base };
-      g.cpu += load(x); g.rss += x.rss; g.n += 1; g.pids.push(x.pid);
+      const g = groups.get(key) ?? { key, cpu: 0, rss: 0, n: 0, ...base };
+      g.cpu += load(x); g.rss += x.rss; g.n += 1;
       groups.set(key, g);
       return g;
     };
@@ -170,13 +205,22 @@ export default class Battery extends View {
       const o = owner(x.pid);
       const name = x.comm.split("/").pop();
       if (o?.kind === "term") {
-        const tab = o.key && paneOf.get(o.key), space = tab && spaceOfTab.get(tab);
-        const g = space ? add(`space:${space.id}`, { kind: "space", space, title: space.name, sessions: new Set(), idle: new Set() }, x)
-          : add(o.key ? "bg" : "unknown", { kind: "space", title: o.key ? "Фонові термінали Herdr" : "Вкладки Herdr (ще розпізнаю)", sessions: new Set(), idle: new Set() }, x);
+        const tabId = o.key && paneOf.get(o.key), space = tabId && spaceOfTab.get(tabId);
+        const g = space ? add(`space:${space.id}`, { kind: "space", space, title: space.name, sessions: new Set(), idle: new Set(), tabs: new Map(),
+            asleep: !space.machine && folders[space.id] === SLEEP_FOLDER }, x)
+          : add(o.key ? "bg" : "unknown", { kind: "space", title: o.key ? "Фонові термінали Herdr" : "Вкладки Herdr (ще розпізнаю)", sessions: new Set(), idle: new Set(), tabs: new Map() }, x);
+        // Per tab too: which one of the space eats most.
+        if (space) {
+          const tab = space.tabs.find((c) => c.id === tabId);
+          const tg = g.tabs.get(tabId) ?? { id: tabId, name: tab?.name ?? "вкладка", cpu: 0, rss: 0, claude: false, st: byAddr.get(o.key)?.st ?? null };
+          tg.cpu += load(x); tg.rss += x.rss;
+          if (name === "claude") tg.claude = true;
+          g.tabs.set(tabId, tg);
+        }
         if (name === "claude" && !o.key) g.sessions.add(x.pid);
         else if (name === "claude") {
           g.sessions.add(o.key);
-          const sh = Object.values(shells).find((s) => s.t === o.key);
+          const sh = byAddr.get(o.key);
           if (sh && sh.st !== "working" && sh.st !== "blocked" && Date.now() - (sh.ms ?? 0) > HOUR * 1000) g.idle.add(o.key);
         }
       } else if (o?.kind === "sim") add(`sim:${o.key}`, { kind: "sim", root: ps.get(o.key) }, x);
@@ -187,20 +231,31 @@ export default class Battery extends View {
         if (name === "claude") lonely.push({ ...x, load: load(x) });
         g.claudes = lonely.length;
       } else {
-        const app = appOf(x.comm);
-        add(`app:${app}`, { kind: BROWSERS[app] ? "browser" : "app", title: app, tip: BROWSERS[app] }, x);
+        const app = appOf(x.comm), sys = isSystem(x.comm);
+        if (app && running.has(app) && !sys)
+          add(`app:${app}`, { kind: BROWSERS[app] ? "browser" : "app", title: app, tip: BROWSERS[app] }, x);
+        else if (!app && !sys)
+          add(`app:${name}`, { kind: "app", title: nice(name) }, x); // a program outside any .app: node, python, a CLI
+        else if (app && !sys)
+          // An app's helper while the app itself is closed: a background service of it.
+          add(`bgapp:${app}`, { kind: "system", title: `${app} (фон)`, about: `фонова служба; сама програма ${app} закрита` }, x);
+        else {
+          const key = app && !SYS[name] ? app : name;
+          add(`sys:${key}`, { kind: "system", title: key, about: SYS[key] ?? SYS[name] ?? (/Safari/.test(x.comm) ? "служба Safari, працює й при закритому Safari" : "служба macOS") }, x);
+        }
       }
     }
+    // When each open app started: Safari opening by itself shows here with its time (Artem, 10.12).
+    for (const x of ps.values()) { const a = mainApp(x.comm); const g = a && groups.get(`app:${a}`); if (g && x.age && !(g.age > x.age)) g.age = x.age; }
 
     // Simulators: their device's name (device.plist, once per device) and whether Simulator.app is open.
-    const simWindow = [...groups.values()].some((g) => g.kind === "app" && g.title === "Simulator");
     for (const g of groups.values()) {
       if (g.kind === "sim") {
         const udid = await this.udid(g.root.pid);
         g.udid = udid;
         g.title = (udid && await this.simName(udid)) ?? "Симулятор iOS";
         g.up = g.root.age;
-        g.headless = !simWindow;
+        g.headless = !running.has("Simulator");
       } else if (g.kind === "android") {
         const r = await exec("/bin/ps", ["-o", "args=", "-p", String(g.root.pid)], { timeout: 4000 }).catch(() => null);
         const args = r?.stdout ?? "";
@@ -211,27 +266,28 @@ export default class Battery extends View {
     }
 
     const list = [...groups.values()];
-    const claude = list.filter((g) => g.kind === "space" && g.sessions?.size);
-    const sims = list.filter((g) => g.kind === "sim" || g.kind === "android");
-    const browser = list.filter((g) => g.kind === "browser").sort((a, b) => b.cpu - a.cpu);
-    const apps = list.filter((g) => (g.kind === "app" || (g.kind === "space" && !g.sessions?.size)) && g.title !== "Simulator")
-      .sort((a, b) => b.cpu - a.cpu).slice(0, 5);
+    const byCpu = (a, b) => b.cpu - a.cpu;
+    const claude = list.filter((g) => g.kind === "space" && g.sessions?.size).sort(byCpu);
+    const sims = list.filter((g) => g.kind === "sim" || g.kind === "android").sort(byCpu);
+    const browser = list.filter((g) => g.kind === "browser").sort(byCpu);
+    const apps = list.filter((g) => (g.kind === "app" || (g.kind === "space" && !g.sessions?.size)) && g.title !== "Simulator").sort(byCpu);
+    const system = list.filter((g) => g.kind === "system").sort(byCpu);
     const lone = list.find((g) => g.kind === "lonely");
     this.total = list.reduce((a, g) => a + g.cpu, 0);
-    this.groups = { claude: claude.sort((a, b) => b.cpu - a.cpu), sims, browser, apps, lone };
+    this.groups = { claude, sims, browser, apps, system, lone };
 
     // What can go, never a session you're in now: not the space on screen, nothing working or
-    // waiting on you, nothing touched in the last hour.
-    const busy = (s) => s.active || s.status === "working" || s.status === "blocked" || Date.now() - (seen[s.id] ?? 0) < HOUR * 1000;
+    // waiting on you, nothing touched in the last hour. A space you put in «Сплять» yourself is
+    // fair game at once: its Claudes outliving the sleep is the bug (10.12: «Etsy нобів»).
+    const busy = (s) => s.active || s.status === "working" || s.status === "blocked";
     const hints = [];
     for (const g of sims) if (g.headless && g.up > HOUR)
       hints.push({ id: `sim:${g.udid ?? g.root.pid}`, text: `${g.title}: увімкнений ${ago(g.up)}, вікна немає`, act: "Вимкнути", run: () => this.stopSim(g) });
     for (const g of claude) {
       const s = g.space;
       if (!s || busy(s)) continue;
-      const local = s.machine ? null : s.id;
-      if (folders[local] === SLEEP_FOLDER)
-        hints.push({ id: `asleep:${s.id}`, text: `«${s.name}» у «Сплять», а Claude ще живі: ${g.sessions.size}`, act: "Закрити їх", run: () => this.doze(s) });
+      if (g.asleep)
+        hints.push({ id: `asleep:${s.id}`, text: `«${s.name}» спить, а ${g.sessions.size === 1 ? "його Claude живий" : `Claude живі: ${g.sessions.size}`}`, act: "Закрити", run: () => this.doze(s) });
       else if (g.idle.size === g.sessions.size && Date.now() - (seen[s.id] ?? 0) > DAY * 1000)
         hints.push({ id: `idle:${s.id}`, text: `«${s.name}»: ${g.sessions.size} Claude без дій понад добу`, act: "Приспати", run: () => this.doze(s) });
     }
@@ -268,7 +324,7 @@ export default class Battery extends View {
   // back with --resume when it's opened); for one already there, it closes the Claudes still alive.
   doze(s) {
     setShared("propeller.doze", { id: s.id, at: Date.now() });
-    return "приспано";
+    return "готово; з ненадісланим текстом у полі Claude лишиться";
   }
 
   async kill(pids) {
@@ -291,39 +347,59 @@ export default class Battery extends View {
   }
 
   // --- the view ------------------------------------------------------------------------
-  row(t, id, icon, title, sub, g, max) {
-    const share = max > 0 ? Math.min(1, g.cpu / max) : 0;
-    const hot = g.cpu >= 50 ? t.blocked : g.cpu >= 15 ? t.working : t.accent;
-    return h_flex().id(id).gap(9).px(8).py(5).rounded(7).items_center().hover((x) => x.bg(t.hover))
-      .child(svg(`${ART}/${icon}.svg`).size(14).flex_none().text_color(t.muted))
+  // What the Mac draws now, and the part of it above idle that a group's CPU share stands for.
+  draw() { const b = this.bat; return !b ? null : !b.ext ? -(b.watts ?? 0) : b.system; }
+  watts(cpu) { const d = this.draw(); return d == null || !this.total ? 0 : Math.max(0, d - IDLE_W) * cpu / this.total; }
+  wText(cpu) { const w = this.watts(cpu); return w < 0.1 ? "<0,1 Вт" : `≈ ${w.toFixed(1).replace(".", ",")} Вт`; }
+
+  row(t, id, icon, title, sub, g, max, opts = {}) {
+    const w = this.watts(g.cpu), share = max > 0 ? Math.min(1, w / max) : 0;
+    const hot = w >= 3 ? t.blocked : w >= 1 ? t.working : t.accent;
+    return h_flex().id(id).gap(9).pl(opts.indent ? 30 : 8).pr(8).py(5).rounded(7).items_center().hover((x) => x.bg(t.hover))
+      .child(opts.chevron != null ? svg(`${ART}/chevron-${opts.chevron ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)
+        : svg(`${ART}/${icon}.svg`).size(14).flex_none().text_color(t.muted))
       .child(v_flex().min_w(0).flex_1().gap(1)
-        .child(div().truncate().text_size(12.5).text_color(t.foreground).child(title))
-        .when(Boolean(sub), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(sub))))
-      .child(v_flex().w(62).flex_none().items_end().gap(3)
-        .child(div().text_size(11.5).font_semibold().text_color(g.cpu >= 15 ? hot : t.muted).child(`${Math.round(g.cpu)}%`))
-        .child(div().w(54).h(3).rounded(2).bg(t.border)
-          .child(div().h_full().rounded(2).bg(hot).w(Math.max(2, Math.round(54 * share))))));
+        .child(div().truncate().text_size(opts.indent ? 12 : 12.5).text_color(t.foreground).child(title))
+        .when(Boolean(sub), (el) => el.child(div().when(!opts.wrap, (d) => d.truncate()).text_size(11).text_color(opts.warn ? t.working : t.dim).child(sub))))
+      .child(v_flex().w(74).flex_none().items_end().gap(3)
+        .child(div().text_size(12).font_semibold().text_color(w >= 1 ? hot : t.muted).child(this.wText(g.cpu)))
+        .child(div().text_size(10.5).text_color(t.dim).child(`${Math.round(g.cpu)}% CPU`))
+        .child(div().w(64).h(3).rounded(2).bg(t.border)
+          .child(div().h_full().rounded(2).bg(hot).w(Math.max(2, Math.round(64 * share))))));
   }
 
-  section(t, title, extra) {
-    return h_flex().pt(10).pb(2).px(4).justify_between().items_center().text_size(11).font_semibold().text_color(t.muted)
-      .child(title).child(extra ? div().font_normal().text_color(t.dim).child(extra) : div());
+  // A section that folds: its name, and what it all takes, big enough to compare at a glance.
+  fold(t, key, title, list, rows, shut = false) {
+    if (!list.length) return [];
+    const cpu = list.reduce((a, x) => a + x.cpu, 0);
+    const folded = this.folds[key] ?? (typeof shut === "function" ? shut(cpu) : shut);
+    const headRow = h_flex().id(`sec-${key}`).mt(10).mb(2).px(6).py(4).gap(6).rounded(7).items_center().cursor_pointer()
+      .hover((x) => x.bg(t.hover))
+      .on_click((_e, cx) => {
+        this.folds = { ...this.folds, [key]: !folded };
+        try { localStorage.setItem("folds", JSON.stringify(this.folds)); } catch {}
+        cx.notify();
+      })
+      .child(svg(`${ART}/chevron-${folded ? "right" : "down"}.svg`).size(12).text_color(t.muted))
+      .child(div().flex_1().text_size(12.5).font_semibold().text_color(t.foreground).child(title))
+      .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(this.wText(cpu)))
+      .child(div().text_size(11).text_color(t.dim).child(`· ${Math.round(cpu)}% CPU`));
+    return [headRow, ...(folded ? [] : rows())];
   }
 
   head(t) {
     const b = this.bat;
     if (!b) return div().px(4).text_size(12.5).text_color(t.dim).child(this.busy ? "Міряю…" : "Батареї не видно.");
     const onBattery = !b.ext;
-    const w = onBattery ? -(b.watts ?? 0) : b.system;
+    const w = this.draw();
     const color = !onBattery ? t.foreground : w >= 15 ? t.blocked : w >= 9 ? t.working : t.done;
-    const big = w != null ? W(w) : "—";
     const sub = onBattery
       ? `з батареї · ${b.pct}%${b.minutes ? ` · до нуля ${hm(b.minutes)}` : ""}`
       : `на зарядці · ${b.pct}%${b.full ? " · повна" : b.charging && b.minutes ? ` · до повної ${hm(b.minutes)}` : b.charging ? "" : " · тримає заряд"}`;
     return v_flex().px(4).gap(2)
       .child(h_flex().items_end().gap(8)
-        .child(div().text_size(26).font_semibold().text_color(color).child(big))
-        .child(div().pb(5).text_size(11.5).text_color(t.muted).child(onBattery ? "бере зараз" : "бере система")))
+        .child(div().text_size(26).font_semibold().text_color(color).child(w != null ? W(w) : "—"))
+        .child(div().pb(5).text_size(11.5).text_color(t.muted).child(onBattery ? "бере ноут зараз" : "бере ноут зараз (з зарядки)")))
       .child(div().text_size(11.5).text_color(t.dim).child(sub))
       .when(onBattery && w >= 9, (el) => el.child(div().pt(2).text_size(11.5).text_color(t.muted).child("Норма для цього ноута: 5–8 Вт.")));
   }
@@ -340,33 +416,40 @@ export default class Battery extends View {
     const g = this.groups;
     if (!g) return box.child(header).child(body);
 
-    const max = Math.max(1, ...[...g.claude, ...g.sims, ...g.browser, ...g.apps, g.lone].filter(Boolean).map((x) => x.cpu));
-    const rows = [];
-    const total = (list) => `${Math.round(list.reduce((a, x) => a + x.cpu, 0))}% CPU`;
-    if (g.claude.length) {
-      const n = g.claude.reduce((a, x) => a + x.sessions.size, 0);
-      rows.push(this.section(t, `Claude · ${n} сесій`, `${total(g.claude)} · ${GB(g.claude.reduce((a, x) => a + x.rss, 0))}`));
-      for (const x of g.claude.slice(0, 8)) {
-        const idle = x.idle.size ? ` · без дій ${x.idle.size}` : "";
-        rows.push(this.row(t, `c-${x.key}`, "bot", x.title, `${x.sessions.size} ${x.sessions.size === 1 ? "сесія" : "сесій"}${idle} · ${GB(x.rss)}`, x, max)
-          .cursor_pointer().on_click(() => { if (x.space) run("space.select", { id: x.space.id }); }));
+    const max = Math.max(0.5, ...[...g.claude, ...g.sims, ...g.browser, ...g.apps, ...g.system, g.lone].filter(Boolean).map((x) => this.watts(x.cpu)));
+    const n = g.claude.reduce((a, x) => a + x.sessions.size, 0);
+    const spaceRows = () => {
+      const out = [];
+      for (const x of g.claude) {
+        const tabs = [...(x.tabs?.values() ?? [])].sort((a, b) => b.cpu - a.cpu);
+        const open = this.open.has(x.key);
+        const top = tabs.length > 1 && tabs[0].cpu >= 1 ? ` · найбільше «${tabs[0].name}»` : "";
+        const sub = x.asleep ? `спить, а ${x.sessions.size === 1 ? "Claude живий" : `${x.sessions.size} Claude живі`}`
+          : `${x.sessions.size} ${x.sessions.size === 1 ? "сесія" : "сесій"}${x.idle.size ? ` · без дій ${x.idle.size}` : ""}${top}`;
+        out.push(this.row(t, `c-${x.key}`, "bot", x.title, sub, x, max, { chevron: tabs.length ? open : null, warn: x.asleep })
+          .cursor_pointer().on_click((_e, cx) => { open ? this.open.delete(x.key) : this.open.add(x.key); cx.notify(); }));
+        if (open) {
+          for (const tb of tabs) out.push(this.row(t, `tab-${tb.id}`, "dot", tb.name,
+            [tb.claude ? "Claude" : "термінал", tb.st === "working" ? "працює" : tb.st === "blocked" ? "чекає на тебе" : null, GB(tb.rss)].filter(Boolean).join(" · "),
+            tb, max, { indent: true }).cursor_pointer().on_click(() => { if (x.space) run("space.select", { id: x.space.id }); run("tab.select", { id: tb.id }); }));
+        }
       }
-      if (g.claude.length > 8) rows.push(div().px(8).text_size(11).text_color(t.dim).child(`і ще ${g.claude.length - 8} просторів`));
-    }
-    if (g.lone) rows.push(this.row(t, "lonely", "bot", "Claude без вкладки", `${g.lone.claudes ?? 0} процесів · ${GB(g.lone.rss)}`, g.lone, max));
-    if (g.sims.length) {
-      rows.push(this.section(t, "Симулятори"));
-      for (const x of g.sims) rows.push(this.row(t, `s-${x.key}`, "smartphone", x.title,
-        `увімкнений ${ago(x.up)}${x.headless ? " · без вікна" : ""}${x.n > 1 ? ` · ${x.n} процесів` : ""}`, x, max));
-    }
-    if (g.browser.length) {
-      rows.push(this.section(t, "Браузер"));
-      for (const x of g.browser) rows.push(this.row(t, `b-${x.key}`, "globe", x.title, `${x.tip} · ${GB(x.rss)}`, x, max));
-    }
-    if (g.apps.length) {
-      rows.push(this.section(t, "Решта"));
-      for (const x of g.apps) rows.push(this.row(t, `a-${x.key}`, "app-window", x.title, `${x.n > 1 ? `${x.n} процесів · ` : ""}${GB(x.rss)}`, x, max));
-    }
+      if (g.lone) out.push(this.row(t, "lonely", "bot", "Claude без вкладки", `${g.lone.claudes ?? 0} процесів · ${GB(g.lone.rss)}`, g.lone, max));
+      return out;
+    };
+    const clock = (age) => new Date(Date.now() - age * 1000).toTimeString().slice(0, 5);
+    const rows = [
+      ...this.fold(t, "claude", `Claude у Herdr · ${n} ${n === 1 ? "сесія" : "сесій"}`, [...g.claude, ...(g.lone ? [g.lone] : [])], spaceRows),
+      ...this.fold(t, "sims", "Симулятори", g.sims, () => g.sims.map((x) => this.row(t, `s-${x.key}`, "smartphone", x.title,
+        `увімкнений ${ago(x.up)}${x.headless ? " · без вікна" : ""}`, x, max))),
+      ...this.fold(t, "browser", "Браузер", g.browser, () => g.browser.map((x) => this.row(t, `b-${x.key}`, "globe", x.title,
+        `${x.tip}${x.age ? ` · відкритий з ${clock(x.age)}` : ""}`, x, max))),
+      ...this.fold(t, "apps", "Програми", g.apps, () => g.apps.slice(0, 8).map((x) => this.row(t, `a-${x.key}`, "app-window", x.title,
+        [x.age ? (x.age > DAY ? `відкрита ${ago(x.age)} тому` : `відкрита з ${clock(x.age)}`) : null, x.n > 1 ? `${x.n} процесів` : null, GB(x.rss)].filter(Boolean).join(" · "), x, max))),
+      ...this.fold(t, "system", "Система macOS", g.system, () => [
+        div().px(8).pb(2).text_size(11).text_color(t.dim).child("Служби самої macOS. Закривати не треба: вони затихають самі, коли доробили (індекс, синхронізація)."),
+        ...g.system.slice(0, 8).map((x) => this.row(t, `y-${x.key}`, "cpu", x.title, x.about, x, max, { wrap: true }))], (cpu) => this.watts(cpu) < 1),
+    ];
 
     const hints = this.hints.map((h) => {
       const sure = this.sure === h.id, done = this.done[h.id];
@@ -381,9 +464,10 @@ export default class Battery extends View {
     });
 
     return box.child(header).child(body
-      .when(hints.length > 0, (el) => el.child(this.section(t, "Можна закрити")).child(v_flex().gap(4).children(hints)))
+      .when(hints.length > 0, (el) => el.child(div().pt(10).pb(2).px(6).text_size(12.5).font_semibold().text_color(t.foreground).child("Можна закрити"))
+        .child(v_flex().gap(4).children(hints)))
       .children(rows)
       .child(div().pt(10).px(4).text_size(10.5).text_color(t.dim)
-        .child(`% — частка одного ядра за останні 2 хв. Сесії, з якими ти зараз працюєш, не пропоную.${this.cost ? ` Сам замір: ${this.cost} мс раз на 2 хв, лише поки картка відкрита.` : ""}`)));
+        .child(`≈ Вт — скільки з того, що ноут бере понад ~${IDLE_W} Вт простою (екран, система), припадає на цей рядок за його часткою процесора за останні 2 хв; екран і відеокарту окремо не видно. % CPU — частка одного ядра (100% = ядро зайняте повністю). Сесії, з якими ти зараз працюєш, не пропоную.${this.cost ? ` Сам замір: ${this.cost} мс раз на 2 хв, лише поки картка відкрита.` : ""}`)));
   }
 }
