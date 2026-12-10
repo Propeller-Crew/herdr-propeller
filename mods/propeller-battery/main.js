@@ -10,7 +10,7 @@
 // - навантаження — дельта CPU-часу кожного процесу між двома замірами, а не миттєвий знімок;
 // - pid → термінал Herdr бере з shared("propeller.procs"), який мод propeller і так збирає
 //   своїм `hc get` кожні 15 с, тож жодного зайвого виклику hc.
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, theme, exec, home, shared, setShared, layout, run, checking } from "herdr";
 
@@ -128,6 +128,7 @@ export default class Battery extends View {
     // Sections folded by hand, kept across restarts; «Система macOS» starts folded.
     try { this.folds = JSON.parse(localStorage.getItem("folds") ?? "{}") ?? {}; } catch { this.folds = {}; }
     if (checking()) return;
+    cx.spawn(async () => { const r = await exec("/usr/sbin/sysctl", ["-n", "hw.ncpu"], { timeout: 3000 }).catch(() => null); this.cores = parseInt(r?.stdout ?? "", 10) || null; });
     // The only timer: a look at the layout every 2 s (no process, no file), and a measure when the
     // block has just been opened or 2 minutes went by while it's open.
     every(cx, 2000, (cx) => {
@@ -359,8 +360,11 @@ export default class Battery extends View {
   // The measure of the chosen mode: ≈ W, memory (kB) or % of a core; its text; the other one, small;
   // and how hot it is (0 calm, 1 notable, 2 a lot).
   val(g) { return this.mode === "memory" ? g.rss : this.mode === "cpu" ? g.cpu : this.watts(g.cpu); }
-  big(g) { return this.mode === "memory" ? GB(g.rss) : this.mode === "cpu" ? `${Math.round(g.cpu)}% CPU` : this.wText(g.cpu); }
-  small(g) { return this.mode === "energy" ? `${Math.round(g.cpu)}% CPU` : this.mode === "memory" ? `${Math.round(g.cpu)}% CPU` : this.wText(g.cpu); }
+  // Of the whole processor, not of one core as ps and Activity Monitor count: Dia's "65%" read as
+  // two thirds of the CPU, while it was 6.5% of this Mac's 10 cores (Artem, 10.12).
+  pct(g) { const p = g.cpu / (this.cores || 1); return `${p < 10 && p >= 0.05 ? p.toFixed(1).replace(".", ",") : Math.round(p)}% процесора`; }
+  big(g) { return this.mode === "memory" ? GB(g.rss) : this.mode === "cpu" ? this.pct(g) : this.wText(g.cpu); }
+  small(g) { return this.mode === "cpu" ? this.wText(g.cpu) : this.pct(g); }
   heat(g, many = 1) {
     const v = this.val(g), k = many > 1 ? 2 : 1;
     const [a, b] = (this.mode === "memory" ? [512 * 1024, 2 * 1048576] : this.mode === "cpu" ? [15, 50] : [1, 3]).map((x) => x * k);
@@ -368,16 +372,24 @@ export default class Battery extends View {
   }
   sorted(list) { return [...list].sort((a, b) => this.val(b) - this.val(a)); }
 
+  // A space's own icon from the sidebar (shared "space.icons": an image or a tinted glyph), else ours.
+  icon(t, name, space) {
+    const ic = space && (shared("space.icons") ?? {})[space.id];
+    if (ic?.image) return image(ic.image).size(16).flex_none().rounded(4);
+    if (ic?.glyph) return svg(ic.glyph).size(15).flex_none().text_color(ic.color ?? t.muted);
+    return svg(`${ART}/${name}.svg`).size(14).flex_none().text_color(t.muted);
+  }
+
   row(t, id, icon, title, sub, g, max, opts = {}) {
     const share = max > 0 ? Math.min(1, this.val(g) / max) : 0, heat = this.heat(g);
     const hot = heat === 2 ? t.blocked : heat === 1 ? t.working : t.accent;
     return h_flex().id(id).gap(9).pl(opts.indent ? 30 : 8).pr(8).py(5).rounded(7).items_center().hover((x) => x.bg(t.raised))
-      .child(opts.chevron != null ? svg(`${ART}/chevron-${opts.chevron ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)
-        : svg(`${ART}/${icon}.svg`).size(14).flex_none().text_color(t.muted))
+      .when(opts.chevron != null, (el) => el.child(svg(`${ART}/chevron-${opts.chevron ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)))
+      .child(this.icon(t, icon, opts.space))
       .child(v_flex().min_w(0).flex_1().gap(1)
         .child(div().truncate().text_size(opts.indent ? 12 : 12.5).text_color(t.foreground).child(title))
         .when(Boolean(sub), (el) => el.child(div().when(!opts.wrap, (d) => d.truncate()).text_size(11).text_color(opts.warn ? t.working : t.dim).child(sub))))
-      .child(v_flex().w(74).flex_none().items_end().gap(3)
+      .child(v_flex().w(104).flex_none().items_end().gap(3)
         .child(div().text_size(12).font_semibold().text_color(heat ? hot : t.muted).child(this.big(g)))
         .child(div().text_size(10.5).text_color(t.dim).child(this.small(g)))
         .child(div().w(64).h(3).rounded(2).bg(t.border)
@@ -386,6 +398,7 @@ export default class Battery extends View {
 
   // A section that folds: its name, and what it all takes, big enough to compare at a glance.
   fold(t, key, title, list, rows, shut = false) {
+    const icon = { claude: "icons/claude.svg", sims: `${ART}/smartphone.svg`, browser: `${ART}/globe.svg`, apps: `${ART}/app-window.svg`, system: `${ART}/cpu.svg` }[key];
     if (!list.length) return [];
     const cpu = list.reduce((a, x) => a + x.cpu, 0), sum = { cpu, rss: list.reduce((a, x) => a + x.rss, 0) };
     const folded = this.folds[key] ?? (typeof shut === "function" ? shut(cpu) : shut);
@@ -400,6 +413,7 @@ export default class Battery extends View {
         cx.notify();
       })
       .child(svg(`${ART}/chevron-${folded ? "right" : "down"}.svg`).size(12).text_color(t.muted))
+      .when(Boolean(icon), (el) => el.child(svg(icon).size(15).flex_none().text_color(key === "claude" ? "#D97757" : t.foreground)))
       .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(title))
       .child(v_flex().flex_none().items_end()
         .child(div().text_size(15).font_bold().text_color(hot).child(this.big(sum)))
@@ -455,7 +469,7 @@ export default class Battery extends View {
         const top = tabs.length > 1 && this.val(tabs[0]) > 0 ? ` · найбільше «${tabs[0].name}»` : "";
         const sub = x.asleep ? `спить, а ${x.sessions.size === 1 ? "Claude живий" : `${x.sessions.size} Claude живі`}`
           : `${x.sessions.size} ${x.sessions.size === 1 ? "сесія" : "сесій"}${x.idle.size ? ` · без дій ${x.idle.size}` : ""}${top}`;
-        out.push(this.row(t, `c-${x.key}`, "bot", x.title, sub, x, max, { chevron: tabs.length ? open : null, warn: x.asleep })
+        out.push(this.row(t, `c-${x.key}`, "bot", x.title, sub, x, max, { chevron: tabs.length ? open : null, warn: x.asleep, space: x.space })
           .cursor_pointer().on_click((_e, cx) => { open ? this.open.delete(x.key) : this.open.add(x.key); cx.notify(); }));
         if (open) {
           for (const tb of tabs) out.push(this.row(t, `tab-${tb.id}`, "dot", tb.name,
@@ -500,7 +514,7 @@ export default class Battery extends View {
         .child(`${{
           energy: `≈ Вт — скільки з того, що ноут бере понад ~${IDLE_W} Вт простою (екран, система), припадає на рядок за його часткою процесора за останні 2 хв; екран і відеокарту окремо не видно.`,
           memory: "Пам'ять — скільки оперативки тримають процеси рядка зараз (RSS). Спільну памʼять кількох процесів може бути пораховано двічі, тож суми трохи завищені. Батарею памʼять майже не садить, а от коли її бракує, Mac пише на диск і гріється.",
-          cpu: "% CPU — частка одного ядра за останні 2 хв: 100% = одне ядро зайняте повністю, у цього ноута їх 10.",
+          cpu: `% процесора — частка всього процесора (${this.cores || "?"} ядер) за останні 2 хв: 100% = усі ядра зайняті повністю. Монітор активності рахує інакше, від одного ядра, тож там ті самі цифри в ${this.cores || "N"} разів більші.`,
         }[this.mode]} Сесії, з якими ти зараз працюєш, не пропоную.${this.cost ? ` Сам замір: ${this.cost} мс раз на 2 хв, лише поки картка відкрита.` : ""}`)));
   }
 }
