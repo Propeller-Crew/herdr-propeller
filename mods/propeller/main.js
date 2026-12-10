@@ -958,9 +958,7 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
       if (!p.terminal || here.has(p.tab)) continue;
       const c = this.state.claude[p.terminal];
       if (!c || this.state.pending[p.terminal] || status.get(p.terminal) !== "idle") continue;
-      this.state.pending[p.terminal] = { session: c.session };
-      delete this.state.claude[p.terminal];
-      send(p.terminal, "/exit").catch(() => null);
+      this.quitIfNoDraft(p.terminal, c);
       n += 1;
     }
     this.freed = { n, at: Date.now() };
@@ -989,12 +987,31 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
       // No status at all is a Claude the core doesn't track (a `claude --resume` from before a
       // restart, in a settled tab): only "idle" let it quit, so 40 of them ran for days in sleeping
       // spaces, ~20 min CPU each (10.12). Asleep means nothing changed there for a day, so it goes too.
+      // "done" is a Claude that finished its turn and waits too (unread): it also quits, and comes
+      // back in the same conversation (10.12: «Etsy нобів» put to sleep by hand kept one running).
       const st = status.get(p.terminal);
-      if (!c || this.state.pending[p.terminal] || (st !== "idle" && st != null)) continue;
-      this.state.pending[p.terminal] = { session: c.session };
-      delete this.state.claude[p.terminal];
-      send(p.terminal, "/exit").catch(() => null);
+      if (!c || this.state.pending[p.terminal] || (st !== "idle" && st !== "done" && st != null)) continue;
+      this.quitIfNoDraft(p.terminal, c);
     }
+  }
+
+  // "/exit" typed after a message Artem left unsent in the prompt would mangle it (10.12: «так,
+  // закоміть» waited in «Etsy нобів»). Such a Claude stays until the prompt is empty.
+  async quitIfNoDraft(addr, c) {
+    if (this.quitting?.has(addr)) return;
+    (this.quitting ??= new Set()).add(addr);
+    try {
+      const machine = machineOf(addr);
+      const r = machine
+        ? await exec("sh", ["-c", 'h="$HOME/.local/bin/hc"; [ -x "$h" ] || h=hc; exec "$h" read "$1"', "sh", addr.slice(machine.length + 1)], { on: machine, timeout: 15000 })
+        : await hcWait(["read", addr]);
+      const prompt = (r?.stdout ?? "").split("\n").filter((l) => /^\s*❯/.test(l)).pop();
+      if (r?.code !== 0 || prompt === undefined || prompt.replace(/^\s*❯/, "").trim()) return;
+      if (this.state.claude[addr] !== c || this.state.pending[addr]) return;
+      this.state.pending[addr] = { session: c.session };
+      delete this.state.claude[addr];
+      await send(addr, "/exit");
+    } catch {} finally { this.quitting.delete(addr); }
   }
 
   async save() {
