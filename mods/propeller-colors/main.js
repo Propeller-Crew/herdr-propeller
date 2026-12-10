@@ -5,7 +5,7 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, shared, setShared, props, closeOverlay } from "herdr";
-import { PRESETS, swatch } from "./palette.js";
+import { PRESETS, ACCENTS, swatch, accentOf } from "./palette.js";
 
 const W = 220, RING = 30, DOT = 16, BAR = 196;
 // The sliders: saturation 0..1.6 (1 = the palette's own), lightness -1..1 (0 = as made).
@@ -68,7 +68,7 @@ export default class Colors extends View {
       });
     const dot = (x, i) => v_flex().id(`preset-${i}`).w(56).gap(4).items_center().py(4).rounded(8)
       .hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => this.choose({ h: x.h, c: x.c, l: p.l ?? 0 }, cx))
+      .on_click((_e, cx) => this.choose({ ...p, h: x.h, c: x.c, l: p.l ?? 0 }, cx))
       .child(div().size(22).rounded_full().bg(swatch(x))
         .when(x.h === p.h && x.c === p.c, (el) => el.border(2).border_color(t.foreground)))
       .child(div().text_size(11).text_color(x.h === p.h && x.c === p.c ? t.foreground : t.muted).child(x.name));
@@ -104,6 +104,18 @@ export default class Colors extends View {
             this.choose(this.pick, cx);
           }));
     };
+    // The accent: the buttons that are on, the links. «Авто» follows the canvas; a chosen one stays.
+    const accent = (x, i) => {
+      const on = x ? p.a === x.a : typeof p.a !== "number";
+      const { a: _drop, ...auto } = p;
+      return v_flex().id(`accent-${i}`).w(30).gap(3).items_center().py(3).rounded(8)
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.choose(x ? { ...p, a: x.a } : auto, cx))
+        .child(div().size(18).rounded_full().bg(accentOf(x ? { ...p, a: x.a } : auto, false))
+          .when(on, (el) => el.border(2).border_color(t.foreground))
+          .when(!x, (el) => el.flex().items_center().justify_center().text_size(9).font_bold().text_color("#ffffff").child("A")));
+    };
+    const accentName = typeof p.a === "number" ? ACCENTS.find((x) => x.a === p.a)?.name ?? `${p.a}°` : "Авто";
     return v_flex().id("colors").track_focus(this.handle).size_full().p(16).gap(14).items_center().bg(t.popover).text_color(t.foreground)
       .on_key_down((e) => { if (e.key === "escape") closeOverlay(props()?.overlay); })
       .child(h_flex().w_full().justify_between().items_center()
@@ -111,6 +123,11 @@ export default class Colors extends View {
         .child(div().text_size(11).text_color(t.dim).child("світла й темна разом")))
       .child(wheel)
       .child(v_flex().gap(10).items_center().children(SLIDERS.map(slider)))
-      .child(h_flex().flex_wrap().justify_center().gap(2).children(PRESETS.map(dot)));
+      .child(h_flex().flex_wrap().justify_center().gap(2).children(PRESETS.map(dot)))
+      .child(v_flex().w_full().gap(6)
+        .child(h_flex().justify_between().text_size(11)
+          .child(div().text_color(t.muted).child("Акцент"))
+          .child(div().text_color(t.dim).child(accentName)))
+        .child(h_flex().justify_center().gap(1).children([null, ...ACCENTS].map(accent))));
   }
 }
