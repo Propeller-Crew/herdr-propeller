@@ -528,7 +528,7 @@ export default class Battery extends View {
     const box = v_flex().id("propeller-battery").size_full().bg(t.chrome).rounded(13).overflow_hidden();
     const header = h_flex().h(36).px(12).flex_none().items_center().justify_between().border_b(1).border_color(t.border)
       .child(h_flex().gap(7).items_center()
-        .child(svg(`${ART}/${this.bat?.ext ? "battery-charging" : "battery-medium"}.svg`).size(14).text_color(t.muted))
+        .child(svg(`${ART}/activity.svg`).size(14).text_color(t.muted))
         .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child("Що садить батарею")))
       .child(div().text_size(10.5).text_color(t.dim).child(this.busy ? "міряю…" : this.at ? `о ${new Date(this.at).toTimeString().slice(0, 5)} · раз на 2 хв` : ""));
     const pill = (id) => div().id(`mode-${id}`).flex_1().h(26).flex().items_center().justify_center().rounded(7).text_size(12)
