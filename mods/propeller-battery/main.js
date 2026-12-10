@@ -189,7 +189,10 @@ export default class Battery extends View {
           this.psMs = processes.ms;
         }
         const t0 = Date.now();
+        const was = this.bat?.ext;
         this.bat = await battery();
+        // The charger just went in or out: the numbers settle within seconds, so look again in 15 s.
+        if (was !== undefined && was !== this.bat?.ext) this.at = Date.now() - POLL + 15000;
         this.mem = await memory();
         await this.group(ps);
         this.cost = Date.now() - t0 + this.psMs;
@@ -417,7 +420,14 @@ export default class Battery extends View {
 
   // --- the view ------------------------------------------------------------------------
   // What the Mac draws now, and the part of it above idle that a group's CPU share stands for.
-  draw() { const b = this.bat; return !b ? null : !b.ext ? -(b.watts ?? 0) : b.system; }
+  // Right after the charger is pulled the battery reports no current for a moment: the card showed
+  // "0,0 Вт" (10.12). Then the system's own load, which on battery is the same number.
+  draw() {
+    const b = this.bat;
+    if (!b) return null;
+    const w = !b.ext ? -(b.watts ?? 0) : b.system;
+    return !b.ext && !(w > 0.5) ? b.system : w;
+  }
   watts(cpu) { const d = this.draw(); return d == null || !this.total ? 0 : Math.max(0, d - IDLE_W) * cpu / this.total; }
   wText(cpu) { const w = this.watts(cpu); return w < 0.1 ? "<0,1 Вт" : `≈ ${w.toFixed(1).replace(".", ",")} Вт`; }
 
