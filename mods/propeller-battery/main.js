@@ -59,6 +59,19 @@ async function battery() {
   };
 }
 
+// Memory as Activity Monitor counts "used": apps (anonymous − purgeable) + wired + compressed; and swap.
+async function memory() {
+  const r = await exec("/bin/sh", ["-c", "vm_stat; /usr/sbin/sysctl -n hw.memsize vm.swapusage"], { timeout: 5000 }).catch(() => null);
+  const out = r?.stdout ?? "";
+  const page = Number(out.match(/page size of (\d+)/)?.[1] ?? 16384);
+  const n = (k) => Number(out.match(new RegExp(`${k}:\\s+(\\d+)`))?.[1] ?? 0);
+  const total = Number(out.match(/^(\d{9,})$/m)?.[1] ?? 0);
+  if (!total) return null;
+  const used = (n("Anonymous pages") - n("Pages purgeable") + n("Pages wired down") + n("Pages occupied by compressor")) * page;
+  const swapM = Number(out.match(/used = ([\d.]+)M/)?.[1] ?? 0);
+  return { total, used: Math.min(used, total), swap: swapM * 1048576 };
+}
+
 async function processes() {
   const t0 = Date.now();
   const r = await exec("/bin/ps", ["-Axo", "pid=,ppid=,etime=,time=,rss=,comm="], { timeout: 8000 }).catch(() => null);
@@ -156,6 +169,7 @@ export default class Battery extends View {
         }
         const t0 = Date.now();
         this.bat = await battery();
+        this.mem = await memory();
         await this.group(ps);
         this.cost = Date.now() - t0 + this.psMs;
         this.prev = { at: Date.now(), cpu: new Map([...ps].map(([p, x]) => [p, x.cpu])) };
@@ -426,6 +440,26 @@ export default class Battery extends View {
     if (!b) return div().px(4).text_size(12.5).text_color(t.dim).child(this.busy ? "Міряю…" : "Батареї не видно.");
     const onBattery = !b.ext;
     const w = this.draw();
+    const batLine = onBattery
+      ? `з батареї · ${b.pct}%${b.minutes ? ` · до нуля ${hm(b.minutes)}` : ""}`
+      : `на зарядці · ${b.pct}%${b.full ? " · повна" : b.charging && b.minutes ? ` · до повної ${hm(b.minutes)}` : b.charging ? "" : " · тримає заряд"}`;
+    const top = (big, color, label, sub, note) => v_flex().px(4).gap(2)
+      .child(h_flex().items_end().gap(8)
+        .child(div().text_size(26).font_semibold().text_color(color).child(big))
+        .child(div().pb(5).text_size(11.5).text_color(t.muted).child(label)))
+      .child(div().text_size(11.5).text_color(t.dim).child(sub))
+      .when(Boolean(note), (el) => el.child(div().pt(2).text_size(11.5).text_color(t.muted).child(note)));
+    if (this.mode === "cpu" && this.groups) {
+      const p = this.total / (this.cores || 1);
+      return top(`${p < 10 ? p.toFixed(1).replace(".", ",") : Math.round(p)}%`, p >= 50 ? t.blocked : p >= 20 ? t.working : t.foreground,
+        "процесора зайнято", `${this.cores ?? "?"} ядер · ${W(w ?? 0)} · ${batLine}`);
+    }
+    if (this.mode === "memory" && this.mem) {
+      const m = this.mem, gb = (x) => (x / 1073741824).toFixed(1).replace(".", ","), part = m.used / m.total;
+      return top(`${gb(m.used)} ГБ`, part >= 0.9 || m.swap > 2147483648 ? t.blocked : part >= 0.75 ? t.working : t.foreground,
+        `зайнято з ${Math.round(m.total / 1073741824)} ГБ`, `${m.swap >= 104857600 ? `у свопі ${gb(m.swap)} ГБ · ` : ""}${W(w ?? 0)} · ${batLine}`,
+        m.swap > 2147483648 ? "Памʼяті бракує: Mac пише її на диск, і це гріє й садить батарею. Найбільші — у списку нижче." : null);
+    }
     const color = !onBattery ? t.foreground : w >= 15 ? t.blocked : w >= 9 ? t.working : t.done;
     const sub = onBattery
       ? `з батареї · ${b.pct}%${b.minutes ? ` · до нуля ${hm(b.minutes)}` : ""}`
