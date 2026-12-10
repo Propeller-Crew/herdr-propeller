@@ -361,9 +361,9 @@ export default class Battery extends View {
   val(g) { return this.mode === "memory" ? g.rss : this.mode === "cpu" ? g.cpu : this.watts(g.cpu); }
   big(g) { return this.mode === "memory" ? GB(g.rss) : this.mode === "cpu" ? `${Math.round(g.cpu)}% CPU` : this.wText(g.cpu); }
   small(g) { return this.mode === "energy" ? `${Math.round(g.cpu)}% CPU` : this.mode === "memory" ? `${Math.round(g.cpu)}% CPU` : this.wText(g.cpu); }
-  heat(g) {
-    const v = this.val(g);
-    const [a, b] = this.mode === "memory" ? [512 * 1024, 2 * 1048576] : this.mode === "cpu" ? [15, 50] : [1, 3];
+  heat(g, many = 1) {
+    const v = this.val(g), k = many > 1 ? 2 : 1;
+    const [a, b] = (this.mode === "memory" ? [512 * 1024, 2 * 1048576] : this.mode === "cpu" ? [15, 50] : [1, 3]).map((x) => x * k);
     return v >= b ? 2 : v >= a ? 1 : 0;
   }
   sorted(list) { return [...list].sort((a, b) => this.val(b) - this.val(a)); }
@@ -371,7 +371,7 @@ export default class Battery extends View {
   row(t, id, icon, title, sub, g, max, opts = {}) {
     const share = max > 0 ? Math.min(1, this.val(g) / max) : 0, heat = this.heat(g);
     const hot = heat === 2 ? t.blocked : heat === 1 ? t.working : t.accent;
-    return h_flex().id(id).gap(9).pl(opts.indent ? 30 : 8).pr(8).py(5).rounded(7).items_center().hover((x) => x.bg(t.hover))
+    return h_flex().id(id).gap(9).pl(opts.indent ? 30 : 8).pr(8).py(5).rounded(7).items_center().hover((x) => x.bg(t.raised))
       .child(opts.chevron != null ? svg(`${ART}/chevron-${opts.chevron ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)
         : svg(`${ART}/${icon}.svg`).size(14).flex_none().text_color(t.muted))
       .child(v_flex().min_w(0).flex_1().gap(1)
@@ -389,17 +389,21 @@ export default class Battery extends View {
     if (!list.length) return [];
     const cpu = list.reduce((a, x) => a + x.cpu, 0), sum = { cpu, rss: list.reduce((a, x) => a + x.rss, 0) };
     const folded = this.folds[key] ?? (typeof shut === "function" ? shut(cpu) : shut);
-    const headRow = h_flex().id(`sec-${key}`).mt(10).mb(2).px(6).py(4).gap(6).rounded(7).items_center().cursor_pointer()
-      .hover((x) => x.bg(t.hover))
+    // The group's total is the biggest figure in it (Artem, 10.12: a row's amber number outshouted its
+    // group's grey one): larger, bold, in the group's own heat, on a tinted band.
+    const heat = this.heat(sum, list.length), hot = heat === 2 ? t.blocked : heat === 1 ? t.working : t.foreground;
+    const headRow = h_flex().id(`sec-${key}`).mt(12).mb(4).px(8).py(6).gap(6).rounded(8).items_center().cursor_pointer()
+      .bg(t.hover).hover((x) => x.opacity(0.85))
       .on_click((_e, cx) => {
         this.folds = { ...this.folds, [key]: !folded };
         try { localStorage.setItem("folds", JSON.stringify(this.folds)); } catch {}
         cx.notify();
       })
       .child(svg(`${ART}/chevron-${folded ? "right" : "down"}.svg`).size(12).text_color(t.muted))
-      .child(div().flex_1().text_size(12.5).font_semibold().text_color(t.foreground).child(title))
-      .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(this.big(sum)))
-      .child(div().text_size(11).text_color(t.dim).child(`· ${this.small(sum)}`));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(title))
+      .child(v_flex().flex_none().items_end()
+        .child(div().text_size(15).font_bold().text_color(hot).child(this.big(sum)))
+        .child(div().text_size(10.5).text_color(t.dim).child(this.small(sum))));
     return [headRow, ...(folded ? [] : rows())];
   }
 
