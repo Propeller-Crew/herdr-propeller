@@ -78,7 +78,7 @@ swap('''openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab
 s = re.sub(r'\n *\.on_scroll_wheel\(e => \{[^\n]*run\(e\.delta\.y > 0 \? "tab\.prev" : "tab\.next"\);? \}\)', '', s, count=1)
 if 'run(e.delta.y > 0 ? "tab.prev"' in s: sys.exit("islands-tabs patch: upstream changed the wheel handler")
 
-# 7. «План» (mods/propeller-plan): a pill for the side panel's plan block, in every space when this
+# 7. «Батарея» (mods/propeller-battery) and «План» (mods/propeller-plan): pills for the side panel's blocks. «План», in every space when this
 #    Mac has a Propeller Tasks token (shared propeller.planReady, set by the propeller mod; a space
 #    without a plan says how to start one). Not only where a plan exists: the plan mod runs only
 #    while the panel is open, so it couldn't tell the bar beforehand (23.11).
@@ -86,10 +86,26 @@ swap('''const enabled = shared("workspace.panels") ?? ["files", "changes"];''',
      '''const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "plan"];''')
 swap('''        .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))''',
      '''        .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-        .when(Boolean(shared("propeller.planReady")), el => el.child(actionPill("tab-plan", svg("mods/propeller-art/list-checks.svg").size(15), () => {
-          if (panel && !panel.hidden && body?.active === "plan") run("layout.hide", { id: "panel" });
-          else { run("layout.select", { stack: "panel-body", child: "plan" }); run("layout.show", { id: "panel" }); }
-        }, Boolean(panel && !panel.hidden && body?.active === "plan"))))''')
+        .child(actionPill("tab-battery", svg("mods/propeller-art/battery-medium.svg").size(15), () => toggleSide(root, "battery"), sideOn(root, "battery")))
+        .when(Boolean(shared("propeller.planReady")), el => el.child(actionPill("tab-plan", svg("mods/propeller-art/list-checks.svg").size(15), () => toggleSide(root, "plan"), sideOn(root, "plan"))))''')
+# The side panel is a column of separate blocks («План», «Батарея»): each pill opens or closes its
+# own, both can stay open (one above the other), and the panel hides when the last one closes (10.12).
+swap('''export default class''', '''const sideOn = (root, id) => { const p = find(root, "panel"), b = find(root, id); return Boolean(p && !p.hidden && b && !b.hidden); };
+function toggleSide(root, id) {
+  const p = find(root, "panel");
+  if (!p) return;
+  if (sideOn(root, id)) {
+    run("layout.hide", { id });
+    if (!(p.children ?? []).some(c => c.id !== id && !c.hidden)) run("layout.hide", { id: "panel" });
+    return;
+  }
+  // A closed panel opens with only this block, whatever was left open in it before.
+  if (p.hidden) for (const c of p.children ?? []) if (c.id !== id && !c.hidden) run("layout.hide", { id: c.id });
+  run("layout.show", { id });
+  run("layout.show", { id: "panel" });
+}
+
+export default class''')
 
 # 8. The side panel stays as you left it across spaces. Upstream restored it per space, so going
 #    between a space with it open and one without changed the terminal's width each time, and
