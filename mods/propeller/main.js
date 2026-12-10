@@ -1014,23 +1014,43 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
       // back in the same conversation (10.12: «Etsy нобів» put to sleep by hand kept one running).
       const st = status.get(p.terminal);
       if (!c || this.state.pending[p.terminal] || (st !== "idle" && st !== "done" && st != null)) continue;
-      this.quitIfNoDraft(p.terminal, c);
+      this.quitIfNoDraft(p.terminal, c, true);
     }
   }
 
   // "/exit" typed after a message Artem left unsent in the prompt would mangle it (10.12: «так,
-  // закоміть» waited in «Etsy нобів»). Such a Claude stays until the prompt is empty.
-  async quitIfNoDraft(addr, c) {
+  // закоміть» waited in «Etsy нобів»). But the screen comes without colours, so Claude Code's grey
+  // prompt suggestion reads as text too, and such a Claude never slept. So a sleeping space (nothing
+  // changed for a day: `asleep`) clears the line first and keeps what was there in state.drafts;
+  // "Звільнити RAM" still leaves a Claude with text in its prompt alone (Artem, 10.12).
+  async quitIfNoDraft(addr, c, asleep = false) {
     if (this.quitting?.has(addr)) return;
     (this.quitting ??= new Set()).add(addr);
-    try {
-      const machine = machineOf(addr);
-      const r = machine
-        ? await exec("sh", ["-c", 'h="$HOME/.local/bin/hc"; [ -x "$h" ] || h=hc; exec "$h" read "$1"', "sh", addr.slice(machine.length + 1)], { on: machine, timeout: 15000 })
-        : await hcWait(["read", addr]);
+    const machine = machineOf(addr);
+    const hcOn = (args) => machine
+      ? exec("sh", ["-c", 'h="$HOME/.local/bin/hc"; [ -x "$h" ] || h=hc; exec "$h" "$@"', "sh", ...args.map((a) => a === addr ? addr.slice(machine.length + 1) : a)], { on: machine, timeout: 15000 })
+      : hcWait(args);
+    const line = async () => {
+      const r = await hcOn(["read", addr]);
       const prompt = (r?.stdout ?? "").split("\n").filter((l) => /^\s*❯/.test(l)).pop();
-      if (r?.code !== 0 || prompt === undefined || prompt.replace(/^\s*❯/, "").trim()) return;
+      return r?.code !== 0 || prompt === undefined ? null : prompt.replace(/^\s*❯/, "").trim();
+    };
+    try {
+      let text = await line();
+      if (text === null || (text && !asleep)) return;
       if (this.state.claude[addr] !== c || this.state.pending[addr]) return;
+      if (text) {
+        await hcOn(["keys", addr, "ctrl+e", "ctrl+u"]);
+        await exec("sleep", ["0.3"]); // no setTimeout here
+        const after = await line();
+        // Typed text goes with ctrl+u; Claude Code's grey suggestion stays (it isn't in the field, and
+        // "/exit" simply replaces it). Anything else, a draft of several lines: try again next round.
+        if (after === "") {
+          const drafts = (this.state.drafts ??= {});
+          for (const k of Object.keys(drafts)) if (drafts[k].at < Date.now() - 30 * DAY) delete drafts[k];
+          drafts[addr] = { text, at: Date.now() };
+        } else if (after !== text) return;
+      }
       this.state.pending[addr] = { session: c.session };
       delete this.state.claude[addr];
       await send(addr, "/exit");
