@@ -85,7 +85,6 @@ function left(ts) {
 // leave the old instance's timers running (08.12: it kept saving its stale state over the new one's).
 let KEEP = globalThis.__propellerKeep ??= [];
 const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
-const after = (cx, ms, fn) => { const h = cx.timer.after(ms, fn); KEEP.push(h); return h; };
 
 export default class Propeller extends View {
   init(_props, cx) {
@@ -112,8 +111,19 @@ export default class Propeller extends View {
       await this.readLimits();
       cx.notify();
     });
-    every(cx, 1000, (cx) => { if (Object.keys(this.state.pending).length) this.wake(); });
+    // One timer for everything: every reload strands the old view's timers for good, and Herdr
+    // stops a mod at 1024 outstanding tasks (13.12: 7 timers a reload filled it in 5 days).
+    let n = 0;
     every(cx, 1000, (cx) => {
+      n++;
+      if (Object.keys(this.state.pending).length) this.wake();
+      // The octopus: a new frame each second while its mood has more than one.
+      if (OCTO[this.mood()] > 1) cx.notify();
+      // An update copies the repo's teal theme files back: paint them over again.
+      if (n % 15 === 0) cx.spawn(async (cx) => { await this.paint(null); await this.tick(); cx.notify(); });
+      if (n % 30 === 0) cx.spawn(async (cx) => { await this.readLimits(); cx.notify(); });
+      // Updates: a look at GitHub a minute after start, then every 6 hours.
+      if (n % 21600 === 60) cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); });
       // «Оновити іконку й назву» from a space's right-click menu.
       const re = shared("propeller.refresh");
       if (re?.at && re.at !== this.refreshed) {
@@ -161,14 +171,6 @@ export default class Propeller extends View {
         cx.notify();
       }
     });
-    // The octopus: a new frame each second while its mood has more than one.
-    every(cx, 1000, (cx) => { if (OCTO[this.mood()] > 1) cx.notify(); });
-    // An update copies the repo's teal theme files back: paint them over again.
-    every(cx, 15000, (cx) => cx.spawn(async (cx) => { await this.paint(null); await this.tick(); cx.notify(); }));
-    every(cx, 30000, (cx) => cx.spawn(async (cx) => { await this.readLimits(); cx.notify(); }));
-    // Updates: a look at GitHub a minute after start, then every 6 hours.
-    after(cx, 60000, (cx) => cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); }));
-    every(cx, 6 * 3600 * 1000, (cx) => cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); }));
   }
 
   // --- Updates of this repo ------------------------------------------------------
