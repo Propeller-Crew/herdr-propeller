@@ -234,9 +234,30 @@ export default class PropellerAgents extends View {
       if (boss && mine.has(boss) && wt && wt !== tab) workers.add(wt);
     }
     this.closing = { at: Date.now(), tabs: await this.snapshot([tab, ...workers]) };
-    if (!workers.size) return run("tab.close", { id: tab });
+    if (!workers.size) {
+      // The space's last tab: show its sidebar neighbour first, or Herdr picks the next space in its
+      // own list (13.12: one in «Особисте», or one in «Сплять», which then woke up).
+      const s = spaces().find((x) => x.tabs.some((t) => t.id === tab));
+      if (s && s.tabs.length === 1) { const n = this.neighbour(s.id); if (n) { run("space.select", { id: n }); this.lastActive = n; } }
+      return run("tab.close", { id: tab });
+    }
     openOverlay({ mod: "propeller-menu", kind: "dialog", width: 280, height: 116,
       props: { tab: "close", target: { id: tab, workers: [...workers] } } });
+  }
+
+  // The row a closed space hands the screen to: the next awake space below it in the sidebar as
+  // drawn, else above. Asleep ones are skipped (showing one wakes it); null when none is left.
+  neighbour(id, order = this.order) {
+    const live = new Set(spaces().map((s) => s.id));
+    const asleep = new Set(Object.entries(shared("space-folders") ?? {})
+      .flatMap(([m, d]) => Object.entries(d?.of ?? {}).filter(([, f]) => f === SLEEP).map(([x]) => `${m}|${x}`)));
+    const awake = (x) => {
+      const s = spaces().find((y) => y.id === x);
+      return x !== id && live.has(x) && s && !asleep.has(`${s.machine ?? ""}|${localId(s)}`);
+    };
+    const at = order.indexOf(id);
+    if (at < 0) return order.find(awake) ?? null;
+    return [...order.slice(at + 1), ...order.slice(0, at).reverse()].find(awake) ?? null;
   }
 
   // Cmd+Shift+T brings back what Cmd+W closed: each tab in its space (a new space in the same
@@ -611,7 +632,14 @@ export default class PropellerAgents extends View {
     // Opening a space of the other profile (a key, a notification) switches the sidebar to it.
     // A server space nested under one here goes by that space's profile, not its own folder
     // (24.11: «Розбір треків» under «Bloom-мелодія» flipped the sidebar to «Робоче»).
-    const active = spaces().find((s) => s.active);
+    let active = spaces().find((s) => s.active);
+    // The space you were in is gone (its last tab closed some other way: the menu, Claude's shell
+    // exiting): Herdr showed the next one in its own list. Go to the sidebar neighbour instead,
+    // before the profile switches to Herdr's pick.
+    if (active && this.lastActive && active.id !== this.lastActive && !spaces().some((s) => s.id === this.lastActive)) {
+      const n = this.neighbour(this.lastActive);
+      if (n && n !== active.id) { run("space.select", { id: n }); this.lastActive = n; active = null; }
+    }
     if (active && active.id !== this.lastActive) {
       this.lastActive = active.id;
       const home = (active.machine && spaces().find((x) => x.id === this.nest[active.id])) || active;
