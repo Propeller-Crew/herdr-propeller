@@ -53,7 +53,6 @@ async function all(path) {
 // until Herdr refused new tasks ("outstanding host task limit of 1024") and the mod stopped (06.12).
 let KEEP = globalThis.__propellerPlanKeep ??= []; // survives a reload, so init can cancel the old timers
 const every = (cx, ms, fn) => { const h = cx.timer.every(ms, fn); KEEP.push(h); return h; };
-const after = (cx, ms, fn) => { const h = cx.timer.after(ms, fn); KEEP.push(h); return h; };
 
 export default class PropellerPlan extends View {
   init(_props, cx) {
@@ -73,8 +72,9 @@ export default class PropellerPlan extends View {
     if (checking()) return;
     cx.spawn(async (cx) => { await this.refresh(true); cx.notify(); });
     // The space on screen changes often: look for its plan every 2 s (cheap, no network), reload every 15 s.
-    every(cx, 2000, (cx) => cx.spawn(async (cx) => { if (await this.refresh(false)) cx.notify(); }));
-    every(cx, 15000, (cx) => cx.spawn(async (cx) => { await this.refresh(true); cx.notify(); }));
+    // One timer: a reload strands the old one for good (see mods/propeller, 13.12).
+    let n = 0;
+    every(cx, 2000, (cx) => { n++; cx.spawn(async (cx) => { if (n % 8 === 0) await this.refresh(true); else if (!(await this.refresh(false))) return; cx.notify(); }); });
   }
 
   // The plan of the space on screen: Перрі's label there or in a server space nested under it.
