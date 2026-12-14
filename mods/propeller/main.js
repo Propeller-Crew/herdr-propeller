@@ -73,7 +73,8 @@ function send(addr, text) {
 }
 
 function left(ts) {
-  const s = Math.max(0, Math.round(ts - Date.now() / 1000));
+  // Minutes round up: the last minute before a reset reads 0:01, not a frozen-looking 0:00.
+  const s = Math.max(0, Math.ceil((ts - Date.now() / 1000) / 60) * 60);
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   if (h >= 48) return `${Math.round(h / 24)} д`; // the week's reset: days are enough, and they fit
   return h >= 24 ? `${h} год` : `${h}:${String(m).padStart(2, "0")}`;
@@ -244,8 +245,15 @@ export default class Propeller extends View {
       }
     }
     found.push(...(this.remoteLimits ?? []));
-    found.sort((a, b) => b.at - a.at);
-    this.limits = found[0]?.d ?? null;
+    // Per window, not the newest file: an idle session rewrites its file with what it saw hours ago
+    // (14.12: 83% a minute before the reset, while the limit was at 100%). The later window wins,
+    // and in the same window the higher use (it only grows until the reset).
+    const pick = (a, b) => !a ? b : !b ? a
+      : (a.resets_at ?? 0) !== (b.resets_at ?? 0) ? ((a.resets_at ?? 0) > (b.resets_at ?? 0) ? a : b)
+      : (a.used_percentage ?? 0) >= (b.used_percentage ?? 0) ? a : b;
+    const merged = {};
+    for (const { d } of found) for (const [k, w] of Object.entries(d ?? {})) if (w && typeof w === "object") merged[k] = pick(merged[k], w);
+    this.limits = found.length ? merged : null;
   }
 
   async tick() {
