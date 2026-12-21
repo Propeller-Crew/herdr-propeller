@@ -271,21 +271,29 @@ export default class Propeller extends View {
     // A call that never answers (a machine gone mid-request) must not stop the clock for good:
     // after two minutes the next tick goes ahead anyway.
     if (this.busy && Date.now() - this.busy < 120000) return;
+    // Stuck past two minutes: note where, so the call that never answers can be found and fixed
+    // (21.12: three stuck ticks held the clock for hours and sleeping spaces didn't wake).
+    if (this.busy && this.stage) {
+      (this.state.hung ??= []).unshift({ what: this.stage, at: this.busy });
+      this.state.hung.length = Math.min(this.state.hung.length, 20);
+      this.stage = null;
+    }
     // A stuck tick holds its host tasks for good; letting a new one start every 2 min piled them up
     // until Herdr stopped the mod at 1024 (18.12: the sidebar lost the personal profile, the card
-    // showed 0%). At most 3 at once: past that the clock waits for one to finish.
-    if ((this.ticks ?? 0) >= 3) return;
+    // showed 0%). At most 10 at once: past that the clock waits for one to finish.
+    if ((this.ticks ?? 0) >= 10) return;
     this.ticks = (this.ticks ?? 0) + 1;
     this.busy = Date.now();
     try {
-      await this.takeImport();
-      await this.trackClaude();
+      this.stage = "takeImport"; await this.takeImport();
+      this.stage = "trackClaude"; await this.trackClaude();
       this.trackActivity();
-      await this.nameSpaces();
-      await this.sleep();
-      await this.macInbox();
-      await this.macTasks();
-      await this.save();
+      this.stage = "nameSpaces"; await this.nameSpaces();
+      this.stage = "sleep"; await this.sleep();
+      this.stage = "macInbox"; await this.macInbox();
+      this.stage = "macTasks"; await this.macTasks();
+      this.stage = "save"; await this.save();
+      this.stage = null;
     } catch (e) {
       console.log("propeller tick:", e?.message ?? e);
     } finally {
