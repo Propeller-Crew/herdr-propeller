@@ -121,7 +121,11 @@ export default class Propeller extends View {
       // The octopus: a new frame each second while its mood has more than one.
       if (OCTO[this.mood()] > 1) cx.notify();
       // An update copies the repo's teal theme files back: paint them over again.
-      if (n % 15 === 0) cx.spawn(async (cx) => { await this.paint(null); await this.tick(); cx.notify(); });
+      if (n % 15 === 0 && !this.painting) cx.spawn(async (cx) => {
+        this.painting = true;
+        try { await this.paint(null); } finally { this.painting = false; }
+        await this.tick(); cx.notify();
+      });
       if (n % 30 === 0) cx.spawn(async (cx) => { await this.readLimits(); cx.notify(); });
       // Updates: a look at GitHub a minute after start, then every 6 hours.
       if (n % 21600 === 60) cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); });
@@ -227,7 +231,14 @@ export default class Propeller extends View {
     if (JSON.stringify(shown) !== JSON.stringify(shared("propeller.config"))) setShared("propeller.config", shown);
   }
 
+  // One at a time: a machine that never answers must not stack a call every 30 s (see tick()).
   async readLimits() {
+    if (this.limitsBusy) return;
+    this.limitsBusy = true;
+    try { await this.readLimitsNow(); } finally { this.limitsBusy = false; }
+  }
+
+  async readLimitsNow() {
     await this.readConfig();
     // The account's limits as the freshest Claude saw them: this Mac's statusline file, or that of a
     // machine (the server) where Claudes work too. Only the Mac's made the card show 29% for hours
@@ -260,6 +271,11 @@ export default class Propeller extends View {
     // A call that never answers (a machine gone mid-request) must not stop the clock for good:
     // after two minutes the next tick goes ahead anyway.
     if (this.busy && Date.now() - this.busy < 120000) return;
+    // A stuck tick holds its host tasks for good; letting a new one start every 2 min piled them up
+    // until Herdr stopped the mod at 1024 (18.12: the sidebar lost the personal profile, the card
+    // showed 0%). At most 3 at once: past that the clock waits for one to finish.
+    if ((this.ticks ?? 0) >= 3) return;
+    this.ticks = (this.ticks ?? 0) + 1;
     this.busy = Date.now();
     try {
       await this.takeImport();
@@ -274,6 +290,7 @@ export default class Propeller extends View {
       console.log("propeller tick:", e?.message ?? e);
     } finally {
       this.busy = 0;
+      this.ticks--;
     }
   }
 
