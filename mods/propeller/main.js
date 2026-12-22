@@ -13,10 +13,30 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, terminals, panes, hc, exec, theme, run, home, shared, setShared, layout, openOverlay, machines } from "herdr";
+import { spaces, terminals, panes, hc, exec as hostExec, theme, run, home, shared, setShared, layout, openOverlay, machines } from "herdr";
 const ART = "mods/propeller-art";
 import * as fs from "fs/promises";
 import { colors as paletteColors } from "./palette.js";
+
+// A call on another machine (opts.on) can hang for good: its own timeout isn't kept when the
+// machine stops answering (21–22.12: every tick stuck in sleep() reading the server's folders file,
+// so the mod stopped and spaces didn't wake). Here it gives up after its timeout (20 s by default)
+// on a local clock, and that machine is skipped for 3 minutes, so stuck calls stay rare.
+const down = {};
+const exec = (cmd, args, opts) => {
+  const m = opts?.on;
+  if (!m) return hostExec(cmd, args, opts);
+  if (Date.now() - (down[m] ?? 0) < 180000) return Promise.reject(new Error(`${m} not answering`));
+  const secs = Math.ceil((opts.timeout ?? 20000) / 1000) + 2;
+  let done = false;
+  const call = hostExec(cmd, args, opts).finally(() => { done = true; });
+  const clock = hostExec("sleep", [String(secs)]).then(() => {
+    if (done) return new Promise(() => {}); // settled already: the race is decided by call
+    down[m] = Date.now();
+    throw new Error(`${m} not answering`);
+  });
+  return Promise.race([call, clock]);
+};
 
 const DAY = 24 * 3600 * 1000;
 // The space-folders mod keeps each machine's folders in shared("space-folders")[machine ?? ""]
