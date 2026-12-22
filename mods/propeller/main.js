@@ -23,14 +23,22 @@ import { colors as paletteColors } from "./palette.js";
 // so the mod stopped and spaces didn't wake). Here it gives up after its timeout (20 s by default)
 // on a local clock, and that machine is skipped for 3 minutes, so stuck calls stay rare.
 const down = {};
+// Every call in flight, so a stuck tick can say which ones never came back (state.hung).
+const inflight = new Map();
+let callNo = 0;
+const tracked = (cmd, args, opts) => {
+  const id = ++callNo;
+  inflight.set(id, { cmd: [cmd, ...(args ?? [])].join(" ").slice(0, 120), on: opts?.on ?? null, at: Date.now() });
+  return hostExec(cmd, args, opts).finally(() => inflight.delete(id));
+};
 const exec = (cmd, args, opts) => {
   const m = opts?.on;
-  if (!m) return hostExec(cmd, args, opts);
+  if (!m) return tracked(cmd, args, opts);
   if (Date.now() - (down[m] ?? 0) < 180000) return Promise.reject(new Error(`${m} not answering`));
   const secs = Math.ceil((opts.timeout ?? 20000) / 1000) + 2;
   let done = false;
-  const call = hostExec(cmd, args, opts).finally(() => { done = true; });
-  const clock = hostExec("sleep", [String(secs)]).then(() => {
+  const call = tracked(cmd, args, opts).finally(() => { done = true; });
+  const clock = tracked("sleep", [String(secs)]).then(() => {
     if (done) return new Promise(() => {}); // settled already: the race is decided by call
     down[m] = Date.now();
     throw new Error(`${m} not answering`);
@@ -294,9 +302,22 @@ export default class Propeller extends View {
     // Stuck past two minutes: note where, so the call that never answers can be found and fixed
     // (21.12: three stuck ticks held the clock for hours and sleeping spaces didn't wake).
     if (this.busy && this.stage) {
-      (this.state.hung ??= []).unshift({ what: this.stage, at: this.busy });
+      const calls = [...inflight.values()].sort((a, b) => a.at - b.at).slice(0, 5)
+        .map((c) => ({ ...c, min: Math.round((Date.now() - c.at) / 60000) }));
+      (this.state.hung ??= []).unshift({ what: this.stage, at: this.busy, inflight: inflight.size, calls });
       this.state.hung.length = Math.min(this.state.hung.length, 20);
       this.stage = null;
+      this.stuck = (this.stuck ?? 0) + 1;
+      // The tick's own save never comes: write state now (fs, not exec), so nothing is lost.
+      await this.save().catch(() => null);
+      // Calls stopped coming back at all (21–22.12: even a local `sleep`): only a fresh view gets
+      // them going again. Rewriting our own file makes Herdr reload the mod, like a touch would.
+      if (this.stuck >= 3) {
+        this.stuck = 0;
+        const me = `${home()}/.config/herdr-app/mods/propeller/main.js`;
+        await fs.writeFile(me, await fs.readFile(me, "utf8")).catch((e) => console.log("self-reload:", e?.message ?? e));
+        return;
+      }
     }
     // A stuck tick holds its host tasks for good; letting a new one start every 2 min piled them up
     // until Herdr stopped the mod at 1024 (18.12: the sidebar lost the personal profile, the card
@@ -314,6 +335,7 @@ export default class Propeller extends View {
       this.stage = "macTasks"; await this.macTasks();
       this.stage = "save"; await this.save();
       this.stage = null;
+      this.stuck = 0;
     } catch (e) {
       console.log("propeller tick:", e?.message ?? e);
     } finally {
