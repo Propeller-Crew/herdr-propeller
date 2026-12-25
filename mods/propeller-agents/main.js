@@ -13,6 +13,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, terminals, focused, run, theme, shared, setShared, layout, home, openOverlay, nextCommand } from "herdr";
+const PAGE_GAP = 96; // px between profile pages, so a neighbour never shows at the edge
 import * as fs from "fs/promises";
 
 const DAY = 24 * 3600 * 1000;
@@ -694,7 +695,10 @@ export default class PropellerAgents extends View {
     const pages = PROFILES.map((p, i) => {
       const { rows, order, flat } = this.page(byProfile[p.id], all, t);
       if (p.id === this.profile) { this.order = order; this.rowsOrder = flat; }
-      return v_flex().id(`page-${p.id}`).absolute().top(0).bottom(0).w_full().left((i - at) * W + (this.drag ?? 0))
+      // A gap between pages: W is only measured on a swipe and falls back to the saved width, and a
+      // sidebar wider than that showed the next page's edge on the left (25.12: a strip of dots,
+      // ticks and moons beside the rows).
+      return v_flex().id(`page-${p.id}`).absolute().top(0).bottom(0).w_full().left((i - at) * (W + PAGE_GAP) + (this.drag ?? 0))
         .spring("left", { response: 340, damping: 1 })
         .px(6).pb(8).overflow_y_scroll()
         // Inside the scroll area, so a sideways swipe (and the momentum after it) can be kept from
