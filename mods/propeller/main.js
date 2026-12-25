@@ -284,14 +284,16 @@ export default class Propeller extends View {
       }
     }
     found.push(...(this.remoteLimits ?? []));
-    // Per window, not the newest file: an idle session rewrites its file with what it saw hours ago
-    // (14.12: 83% a minute before the reset, while the limit was at 100%). The later window wins,
-    // and in the same window the higher use (it only grows until the reset).
+    // Per window: the later window wins, and in the same window the file whose numbers moved last.
+    // The statusline rewrites a file only when a session saw new numbers (an idle one's stale view
+    // no longer counts), so its time says how fresh it is. The higher use used to win here, and a
+    // reset of the limits stayed hidden until the window ended (25.12: the card kept 49%).
     const pick = (a, b) => !a ? b : !b ? a
-      : (a.resets_at ?? 0) !== (b.resets_at ?? 0) ? ((a.resets_at ?? 0) > (b.resets_at ?? 0) ? a : b)
-      : (a.used_percentage ?? 0) >= (b.used_percentage ?? 0) ? a : b;
-    const merged = {};
-    for (const { d } of found) for (const [k, w] of Object.entries(d ?? {})) if (w && typeof w === "object") merged[k] = pick(merged[k], w);
+      : (a.w.resets_at ?? 0) !== (b.w.resets_at ?? 0) ? ((a.w.resets_at ?? 0) > (b.w.resets_at ?? 0) ? a : b)
+      : a.at >= b.at ? a : b;
+    const best = {};
+    for (const { at, d } of found) for (const [k, w] of Object.entries(d ?? {})) if (w && typeof w === "object") best[k] = pick(best[k], { at, w });
+    const merged = Object.fromEntries(Object.entries(best).map(([k, x]) => [k, x.w]));
     this.limits = found.length ? merged : null;
   }
 
