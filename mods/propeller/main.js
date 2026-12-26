@@ -155,6 +155,16 @@ export default class Propeller extends View {
         await this.tick(); cx.notify();
       });
       if (n % 30 === 0) cx.spawn(async (cx) => { await this.readLimits(); cx.notify(); });
+      // Requests from the server and Mac tasks on their own clock, not at the end of the tick: a tick
+      // stuck in an earlier step held them back, and a server Claude's request for this Mac never
+      // showed up (26.12: twice that day, until the tick came loose). A round stuck past 2 min is let go.
+      if (n % 15 === 7 && !(this.inboxBusy && Date.now() - this.inboxBusy < 120000)) cx.spawn(async (cx) => {
+        const me = (this.inboxBusy = Date.now());
+        try { await this.macInbox(); await this.macTasks(); }
+        catch (e) { console.log("propeller inbox:", e?.message ?? e); }
+        finally { if (this.inboxBusy === me) this.inboxBusy = 0; }
+        cx.notify();
+      });
       // Updates: a look at GitHub a minute after start, then every 6 hours.
       if (n % 21600 === 60) cx.spawn(async (cx) => { await this.checkUpdate(); cx.notify(); });
       // «Оновити іконку й назву» from a space's right-click menu.
@@ -333,8 +343,6 @@ export default class Propeller extends View {
       this.trackActivity();
       this.stage = "nameSpaces"; await this.nameSpaces();
       this.stage = "sleep"; await this.sleep();
-      this.stage = "macInbox"; await this.macInbox();
-      this.stage = "macTasks"; await this.macTasks();
       this.stage = "save"; await this.save();
       this.stage = null;
       this.stuck = 0;
@@ -675,6 +683,7 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
 
   async sleep() {
     let all = shared("space-folders") ?? {};
+    let snap = null; // terminals and panes, once for all the sleeping spaces
     const byMachine = new Map();
     for (const s of spaces()) {
       const k = s.machine ?? "";
@@ -716,7 +725,7 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
             changed = true;
           }
           for (const t of s.tabs) if (!t.settled) run("tab.settle", { id: t.id });
-          this.quitClaude(s);
+          this.quitClaude(s, (snap ??= { status: new Map(terminals().map((t) => [t.address, t.status])), panes: panes() }));
         } else if (data.of[id] === SLEEP.id) {
           const prev = this.state.settled[s.id];
           if (prev === undefined || prev === RULES) delete data.of[id];
@@ -740,7 +749,8 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
     }
     if (next !== all) setShared("space-folders", next);
     this.orderSleeping(next);
-    for (const id of Object.keys(this.state.settled)) if (!spaces().some((s) => s.id === id)) delete this.state.settled[id];
+    const ids = new Set(spaces().map((s) => s.id)); // once, not per settled space (89 of them, 25.12)
+    for (const id of Object.keys(this.state.settled)) if (!ids.has(id)) delete this.state.settled[id];
   }
 
   // --- Mac inbox ------------------------------------------------------------------
@@ -1079,11 +1089,14 @@ ${todo.map((t) => JSON.stringify(t)).join("\n")}`;
 
   // A sleeping space's idle Claudes quit (cmux did the same), so they hold no memory and leave
   // the Agents list; opening the space brings each back in the same conversation.
-  quitClaude(s) {
+  // snap: terminals' status and the panes, read once for a whole pass. Read again for each sleeping
+  // space, sleep() held the mod ~155 ms every 15 s with 100 spaces (25.12).
+  quitClaude(s, snap) {
     if (s.active) return; // never the Claude on screen: it quits once you've left the space
     const tabs = new Set(s.tabs.map((t) => t.id));
-    const status = new Map(terminals().map((t) => [t.address, t.status]));
-    for (const p of panes()) {
+    snap ??= { status: new Map(terminals().map((t) => [t.address, t.status])), panes: panes() };
+    const status = snap.status;
+    for (const p of snap.panes) {
       if (!p.terminal || !tabs.has(p.tab)) continue;
       const c = this.state.claude[p.terminal];
       // No status at all is a Claude the core doesn't track (a `claude --resume` from before a
